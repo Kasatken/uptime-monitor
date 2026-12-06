@@ -1,11 +1,15 @@
 import { Module } from '@nestjs/common';
 import { AppConfig } from '../config/app-config.js';
+import { MonitorsModule } from '../monitors/monitors.module.js';
+import { SilencesModule } from '../silences/silences.module.js';
 import { TelegramNotifier } from './channels/telegram.notifier.js';
 import { WebhookNotifier } from './channels/webhook.notifier.js';
 import { NotificationsService } from './notifications.service.js';
 import { NOTIFIERS, type Notifier } from './notifier.js';
+import { TelegramBotService } from './telegram/telegram-bot.service.js';
 
 @Module({
+  imports: [MonitorsModule, SilencesModule],
   providers: [
     {
       provide: NOTIFIERS,
@@ -18,6 +22,7 @@ import { NOTIFIERS, type Notifier } from './notifier.js';
       },
     },
     NotificationsService,
+    TelegramBotService,
   ],
 })
 export class NotificationsModule {}

@@ -57,7 +57,7 @@ export function storeMonitor(queryClient: QueryClient, monitor: MonitorDto) {
     const exists = list.some((m) => m.id === monitor.id);
     return exists
       ? list.map((m) => (m.id === monitor.id ? { ...m, ...monitor } : m))
-      : [...list, { ...monitor, uptime24h: null, recentChecks: [] }];
+      : [...list, { ...monitor, uptime24h: null, recentChecks: [], regions: [] }];
   });
 }
 

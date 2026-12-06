@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Activity, ExternalLink, LoaderCircle, LogOut, Siren } from 'lucide-react';
+import { Activity, ExternalLink, LoaderCircle, LogOut, RadioTower, Siren } from 'lucide-react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router';
 import { LiveIndicator } from '../../components/live-indicator';
 import { Logo } from '../../components/logo';
@@ -25,11 +25,14 @@ export function AdminLayout() {
 const NAV = [
   { to: '/admin', label: 'Мониторы', Icon: Activity },
   { to: '/admin/incidents', label: 'Инциденты', Icon: Siren },
+  { to: '/admin/probes', label: 'Регионы', Icon: RadioTower },
 ] as const;
 
 // "/admin/monitors/:id" belongs to the monitors tab, so NavLink matching alone is not enough
 const isSectionActive = (to: string, pathname: string) =>
-  to === '/admin/incidents' ? pathname.startsWith(to) : !pathname.startsWith('/admin/incidents');
+  to === '/admin'
+    ? !NAV.some((item) => item.to !== '/admin' && pathname.startsWith(item.to))
+    : pathname.startsWith(to);
 
 function AdminShell() {
   const logout = useLogout();
@@ -106,20 +109,24 @@ function AdminShell() {
         aria-label="Разделы"
         className="fixed inset-x-4 bottom-4 z-30 flex items-center justify-around rounded-full bg-night p-2 shadow-2xl md:hidden"
       >
-        {NAV.map(({ to, label, Icon }) => (
-          <NavLink
-            key={to}
-            to={to}
-            className={cn(
-              'flex h-12 flex-1 items-center justify-center gap-2 rounded-full text-sm font-semibold transition',
-              isSectionActive(to, pathname) ? 'bg-lime text-on-color' : 'text-white/60',
-            )}
-          >
-            <Icon className="size-5" aria-hidden />
-            {label}
-            {badge(to)}
-          </NavLink>
-        ))}
+        {NAV.map(({ to, label, Icon }) => {
+          const active = isSectionActive(to, pathname);
+          return (
+            <NavLink
+              key={to}
+              to={to}
+              className={cn(
+                'flex h-12 items-center justify-center gap-2 rounded-full text-sm font-semibold transition',
+                active ? 'flex-[2] bg-lime text-on-color' : 'flex-1 text-white/60',
+              )}
+            >
+              <Icon className="size-5" aria-hidden />
+              {/* three labels don't fit on a phone: only the current tab shows its name */}
+              <span className={active ? undefined : 'sr-only'}>{label}</span>
+              {badge(to)}
+            </NavLink>
+          );
+        })}
         <a
           href="/"
           target="_blank"

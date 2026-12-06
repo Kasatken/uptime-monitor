@@ -66,6 +66,7 @@ export class CheckRunner implements OnApplicationShutdown {
       lastResponseMs: outcome.responseMs,
       lastMessage: outcome.message ?? null,
       ...(outcome.sslExpiresAt !== undefined && { sslExpiresAt: outcome.sslExpiresAt }),
+      ...(outcome.dueAt !== undefined && { dueAt: outcome.dueAt }),
     });
     // Paused or deleted while the check was running
     if (!updated) return check;

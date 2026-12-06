@@ -18,6 +18,7 @@ import {
   type IncidentEvent,
   type MonitorRemovedEvent,
   type MonitorSavedEvent,
+  type RegionEvent,
 } from '../events/domain-events.js';
 import { toMonitorDto } from '../monitors/monitor.mapper.js';
 
@@ -100,6 +101,21 @@ export class LiveGateway implements OnGatewayInit, OnGatewayConnection, OnModule
   handleIncidentResolved(event: IncidentEvent) {
     this.send('admins', 'incident:resolved', this.toIncidentDto(event));
     if (event.monitor.isPublic) this.send('everyone', 'status:invalidated', null);
+  }
+
+  @OnEvent(DomainEvent.RegionChecked)
+  handleRegionChecked({ monitor, region }: RegionEvent) {
+    this.send('admins', 'region:checked', { monitorId: monitor.id, region });
+  }
+
+  @OnEvent(DomainEvent.SilencesChanged)
+  handleSilencesChanged() {
+    this.send('admins', 'silences:changed', null);
+  }
+
+  @OnEvent(DomainEvent.ProbesChanged)
+  handleProbesChanged() {
+    this.send('admins', 'probes:changed', null);
   }
 
   private send<K extends LiveEventType>(audience: Audience, type: K, data: LiveEvents[K]) {

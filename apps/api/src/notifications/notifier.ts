@@ -1,10 +1,14 @@
+export type AlertKind = 'down' | 'recovered' | 'warning' | 'region-down' | 'region-recovered';
+
 export interface Alert {
-  kind: 'down' | 'recovered';
+  kind: AlertKind;
   monitorName: string;
   target: string;
   cause: string | null;
-  startedAt: Date;
+  /** recovered */
   downtimeMs?: number;
+  /** region-*: probe name and country code, e.g. "Москва (RU)" */
+  region?: string;
   link: string;
 }
 

@@ -7,6 +7,7 @@ const variants = {
   secondary: 'bg-surface text-fg ring-1 ring-inset ring-line hover:bg-surface-muted',
   ghost: 'text-fg-muted hover:bg-surface-muted hover:text-fg',
   night: 'bg-night text-white hover:opacity-90',
+  lime: 'bg-lime text-on-color hover:brightness-95',
   danger: 'bg-tomato text-on-color hover:brightness-95',
   onColor: 'bg-white/55 text-on-color hover:bg-white/80',
 } as const;

@@ -9,10 +9,13 @@ import { EventsModule } from './events/events.module.js';
 import { HealthModule } from './health/health.module.js';
 import { IncidentsModule } from './incidents/incidents.module.js';
 import { InsightsModule } from './insights/insights.module.js';
+import { MetricsModule } from './metrics/metrics.module.js';
 import { MonitorsModule } from './monitors/monitors.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { ProbesModule } from './probes/probes.module.js';
 import { RealtimeModule } from './realtime/realtime.module.js';
 import { SchedulerModule } from './scheduler/scheduler.module.js';
+import { SilencesModule } from './silences/silences.module.js';
 
 @Module({
   imports: [
@@ -27,7 +30,10 @@ import { SchedulerModule } from './scheduler/scheduler.module.js';
     ChecksModule,
     SchedulerModule,
     IncidentsModule,
+    SilencesModule,
     NotificationsModule,
+    ProbesModule,
+    MetricsModule,
     InsightsModule,
     RealtimeModule,
     HealthModule,

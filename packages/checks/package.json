@@ -1,0 +1,26 @@
+{
+  "name": "@vigil/checks",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The checks themselves (HTTP, TCP, DNS) as plain functions, shared by the API and the remote probe",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vigil/shared": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "vitest": "^5.1.0"
+  }
+}

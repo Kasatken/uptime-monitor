@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { formatDuration, formatInterval, type MonitorDto } from '@vigil/shared';
 import {
   ArrowLeft,
+  BellOff,
   ExternalLink,
   Pause,
   Pencil,
@@ -9,6 +10,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Trash2,
+  X,
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -24,7 +26,14 @@ import { isUnauthorized } from '../../lib/api-client';
 import { cn } from '../../lib/cn';
 import { formatMs, formatUptime } from '../../lib/format';
 import { formatDateTime, formatTime, timeAgo, useNow } from '../../lib/time';
+
+const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' });
+const formatDate = (iso: string) => dateFormat.format(new Date(iso));
+
 import { monitorIncidentsQuery } from '../incidents/incidents.api';
+import { regionsQuery } from '../probes/probes.api';
+import { SilenceDialog } from '../silences/silence-dialog';
+import { silenceFor, silencesQuery, useEndSilence } from '../silences/silences.api';
 import { HeartbeatSnippet } from './heartbeat-snippet';
 import { MonitorSheet } from './monitor-sheet';
 import {
@@ -36,7 +45,7 @@ import {
   useRunCheck,
   useTogglePause,
 } from './monitors.api';
-import { describeTarget, TYPE_META } from './presentation';
+import { describeTarget, isNetworkCheck, primaryFigure, TYPE_META } from './presentation';
 
 const RANGES = [
   { value: 6, label: '6 ч' },
@@ -86,39 +95,47 @@ function MonitorDetail({ monitor }: { monitor: MonitorDto }) {
         />
 
         <div className="grid grid-cols-2 gap-4">
-          <StatTile
-            label="Аптайм за 24 ч"
-            value={formatUptime(stats.data?.uptime['24h'] ?? null)}
-            loading={stats.isPending}
-          />
-          <StatTile
-            label="Аптайм за 30 дней"
-            value={formatUptime(stats.data?.uptime['30d'] ?? null)}
-            loading={stats.isPending}
-          />
-          {monitor.type === 'heartbeat' ? (
-            <StatTile
-              label="Последний сигнал"
-              value={timeAgo(monitor.lastHeartbeatAt, now)}
-              hint={
-                monitor.lastHeartbeatAt ? formatDateTime(monitor.lastHeartbeatAt) : 'Ждём первый'
-              }
-              fill="bg-mint"
-            />
+          {monitor.type === 'deadline' ? (
+            <DeadlineTiles monitor={monitor} />
           ) : (
-            <StatTile
-              label="Средний ответ"
-              value={formatMs(stats.data?.avgResponseMs24h ?? null)}
-              hint={
-                stats.data?.p95ResponseMs24h
-                  ? `p95 — ${formatMs(stats.data.p95ResponseMs24h)}`
-                  : 'за 24 часа'
-              }
-              loading={stats.isPending}
-              fill="bg-mint"
-            />
+            <>
+              <StatTile
+                label="Аптайм за 24 ч"
+                value={formatUptime(stats.data?.uptime['24h'] ?? null)}
+                loading={stats.isPending}
+              />
+              <StatTile
+                label="Аптайм за 30 дней"
+                value={formatUptime(stats.data?.uptime['30d'] ?? null)}
+                loading={stats.isPending}
+              />
+              {monitor.type === 'heartbeat' ? (
+                <StatTile
+                  label="Последний сигнал"
+                  value={timeAgo(monitor.lastHeartbeatAt, now)}
+                  hint={
+                    monitor.lastHeartbeatAt
+                      ? formatDateTime(monitor.lastHeartbeatAt)
+                      : 'Ждём первый'
+                  }
+                  fill="bg-mint"
+                />
+              ) : (
+                <StatTile
+                  label="Средний ответ"
+                  value={formatMs(stats.data?.avgResponseMs24h ?? null)}
+                  hint={
+                    stats.data?.p95ResponseMs24h
+                      ? `p95 — ${formatMs(stats.data.p95ResponseMs24h)}`
+                      : 'за 24 часа'
+                  }
+                  loading={stats.isPending}
+                  fill="bg-mint"
+                />
+              )}
+              <SslTile monitor={monitor} now={now} />
+            </>
           )}
-          <SslTile monitor={monitor} now={now} />
         </div>
       </div>
 
@@ -129,7 +146,8 @@ function MonitorDetail({ monitor }: { monitor: MonitorDto }) {
         />
       )}
 
-      {monitor.type !== 'heartbeat' && <ResponseTimeCard monitorId={monitor.id} />}
+      {isNetworkCheck(monitor.type) && <ResponseTimeCard monitorId={monitor.id} />}
+      {isNetworkCheck(monitor.type) && <RegionsCard monitorId={monitor.id} />}
 
       <Card className="pb-6">
         <CardHeader
@@ -196,6 +214,11 @@ function Hero({
     });
 
   const lastSeen = `Проверен ${timeAgo(monitor.lastCheckedAt, now)}`;
+  const figure = primaryFigure(monitor, now);
+  const { data: silences } = useQuery(silencesQuery);
+  const silence = silenceFor(silences, monitor.id);
+  const endSilence = useEndSilence();
+  const [silenceOpen, setSilenceOpen] = useState(false);
 
   return (
     <section className={cn('flex flex-col gap-6 rounded-card p-6 sm:p-7', meta.fill)}>
@@ -207,6 +230,21 @@ function Hero({
         <Chip className={onColor ? 'bg-white/35 text-on-color' : undefined}>
           каждые {formatInterval(monitor.intervalSeconds)}
         </Chip>
+        {silence && (
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-night pr-1 pl-3 text-[13px] font-semibold text-white">
+            <BellOff className="size-3.5" aria-hidden />
+            {silence.monitorId ? 'Тишина' : 'Тишина для всех'} до{' '}
+            {formatTime(silence.endsAt).slice(0, 5)}
+            <button
+              type="button"
+              aria-label="Снова присылать уведомления"
+              onClick={() => endSilence.mutate(silence.id)}
+              className="grid size-6 place-items-center rounded-full hover:bg-white/15"
+            >
+              <X className="size-3.5" />
+            </button>
+          </span>
+        )}
       </div>
 
       <div className="min-w-0">
@@ -241,7 +279,7 @@ function Hero({
             </p>
           ) : (
             <p className="font-display text-5xl font-semibold tracking-tight tabular sm:text-6xl">
-              {formatMs(monitor.lastResponseMs)}
+              {figure.value}
             </p>
           )}
           <p className="mt-1 text-sm opacity-70">
@@ -249,7 +287,9 @@ function Hero({
               ? 'Проверки на паузе'
               : monitor.type === 'heartbeat'
                 ? 'последний сигнал'
-                : lastSeen}
+                : monitor.type === 'deadline'
+                  ? figure.caption
+                  : lastSeen}
           </p>
         </div>
 
@@ -283,6 +323,17 @@ function Hero({
           >
             <Pencil />
           </Button>
+          {!silence && (
+            <Button
+              variant={onColor ? 'onColor' : 'secondary'}
+              size="icon"
+              aria-label="Тишина"
+              title="Не присылать уведомления"
+              onClick={() => setSilenceOpen(true)}
+            >
+              <BellOff />
+            </Button>
+          )}
           <Button
             variant={onColor ? 'onColor' : 'secondary'}
             size="icon"
@@ -294,6 +345,11 @@ function Hero({
           </Button>
         </div>
       </div>
+      <SilenceDialog
+        open={silenceOpen}
+        onClose={() => setSilenceOpen(false)}
+        monitor={{ id: monitor.id, name: monitor.name }}
+      />
     </section>
   );
 }
@@ -557,5 +613,87 @@ function DetailSkeleton() {
       </div>
       <Skeleton className="h-72 rounded-card" />
     </div>
+  );
+}
+
+const REPEAT_TEXT = { none: 'Один раз', monthly: 'Каждый месяц', yearly: 'Каждый год' } as const;
+
+function DeadlineTiles({ monitor }: { monitor: Extract<MonitorDto, { type: 'deadline' }> }) {
+  const { config } = monitor;
+  return (
+    <>
+      <StatTile
+        label="Дата"
+        value={monitor.dueAt ? formatDate(monitor.dueAt) : '—'}
+        hint={config.source === 'domain' ? 'из реестра доменов' : REPEAT_TEXT[config.repeat]}
+        fill="bg-peach"
+      />
+      <StatTile
+        label="Предупредит"
+        value={`за ${config.warnDays} дн.`}
+        hint="жёлтый статус и сообщение"
+      />
+      <StatTile
+        label="Тревога"
+        value={`за ${config.alertDays} дн.`}
+        hint="красный статус и сообщение"
+      />
+      <StatTile
+        label="Проверяется"
+        value={`раз в ${formatInterval(monitor.intervalSeconds)}`}
+        hint={
+          monitor.lastCheckedAt
+            ? `последний раз ${formatTime(monitor.lastCheckedAt).slice(0, 5)}`
+            : undefined
+        }
+        fill="bg-mint"
+      />
+    </>
+  );
+}
+
+function RegionsCard({ monitorId }: { monitorId: string }) {
+  const now = useNow();
+  const { data: regions } = useQuery(regionsQuery(monitorId));
+  if (!regions || regions.length === 0) return null;
+
+  return (
+    <Card className="pb-2">
+      <CardHeader
+        title="Из других регионов"
+        description="Если отсюда работает, а из региона нет — похоже на блокировку"
+      />
+      <ul className="mt-3 grid gap-2 px-3 pb-3 sm:grid-cols-2">
+        {regions.map((region) => (
+          <li
+            key={region.probeId}
+            className={cn(
+              'flex items-center gap-3 rounded-3xl px-4 py-3',
+              region.confirmedDown ? 'bg-tomato text-on-color' : 'bg-surface-muted',
+            )}
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white/55 text-xs font-bold uppercase">
+              {region.region}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">
+                {region.probeName} ·{' '}
+                {region.confirmedDown
+                  ? 'недоступен'
+                  : STATUS_META[region.status].label.toLowerCase()}
+              </p>
+              <p
+                className={cn(
+                  'truncate text-xs',
+                  region.confirmedDown ? 'opacity-75' : 'text-fg-muted',
+                )}
+              >
+                {region.message ?? formatMs(region.responseMs)} · {timeAgo(region.checkedAt, now)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

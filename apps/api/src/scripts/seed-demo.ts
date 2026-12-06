@@ -10,7 +10,11 @@ import {
   monitorDailyStats,
   monitors,
   type NewMonitorRecord,
+  probeResults,
+  probes,
+  silences,
 } from '../database/schema.js';
+import { hashToken } from '../probes/probes.service.js';
 
 /*
  * Fills the database with 90 days of believable, synthetic history so the UI can be shown
@@ -54,7 +58,16 @@ interface DemoMonitor {
   incidents: PastIncident[];
   /** Down right now, for this many minutes */
   downForMinutes?: number;
+  /** Works, but with a problem right now (deadline close, certificate expiring) */
+  degraded?: { message: string };
+  /** Deadline monitors: days until the watched date */
+  dueInDays?: number;
+  /** The demo probe in Moscow can't reach it: what an IP block looks like */
+  blockedInRegion?: boolean;
 }
+
+const dateIn = (days: number) =>
+  new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
 const DEMO: DemoMonitor[] = [
   {
@@ -88,6 +101,7 @@ const DEMO: DemoMonitor[] = [
     },
     intervalSeconds: 60,
     baseMs: 330,
+    blockedInRegion: true,
     incidents: [
       { daysAgo: 2, hour: 11, minutes: 12, cause: 'Ожидался код 200-299, получен 503' },
       { daysAgo: 61, hour: 19, minutes: 54, cause: 'Соединение сброшено сервером' },
@@ -135,6 +149,35 @@ const DEMO: DemoMonitor[] = [
     incidents: [{ daysAgo: 4, hour: 16, minutes: 95, cause: 'Соединение отклонено' }],
     downForMinutes: 47,
   },
+  {
+    name: 'Нода · DNS',
+    type: 'dns',
+    config: { hostname: 'example.com', recordType: 'A', timeoutMs: 5_000 },
+    intervalSeconds: 300,
+    baseMs: 24,
+    incidents: [],
+  },
+  {
+    name: 'Оплата VPS',
+    type: 'deadline',
+    config: { source: 'date', date: dateIn(5), repeat: 'monthly', warnDays: 7, alertDays: 2 },
+    intervalSeconds: 3600,
+    failureThreshold: 1,
+    baseMs: null,
+    incidents: [],
+    degraded: { message: 'Осталось 5 дн.' },
+    dueInDays: 5,
+  },
+  {
+    name: 'Домен example.com',
+    type: 'deadline',
+    config: { source: 'domain', domain: 'example.com', repeat: 'none', warnDays: 30, alertDays: 7 },
+    intervalSeconds: 21_600,
+    failureThreshold: 1,
+    baseMs: null,
+    incidents: [],
+    dueInDays: 250,
+  },
 ];
 
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -166,9 +209,14 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    if (reset) await db.delete(monitors);
+    if (reset) {
+      await db.delete(monitors);
+      await db.delete(probes);
+      await db.delete(silences);
+    }
 
     const now = Date.now();
+    const regional: Array<{ monitorId: string; baseMs: number; blocked: boolean }> = [];
 
     for (const demo of DEMO) {
       const windows = demo.incidents.map((incident) => ({
@@ -186,7 +234,7 @@ async function main() {
       for (let at = now - Math.min(DAY_MS, step * 1440); at <= now; at += step) {
         const down = isDown(at);
         rawChecks.push({
-          status: down ? 'down' : 'up',
+          status: down ? 'down' : demo.degraded ? 'degraded' : 'up',
           responseMs: down || demo.baseMs === null ? null : responseTime(demo.baseMs, at),
           statusCode: demo.type === 'http' && !down ? 200 : null,
           message: down
@@ -211,13 +259,14 @@ async function main() {
         failureThreshold: demo.failureThreshold ?? 2,
         isPublic: demo.publicName !== undefined,
         publicName: demo.publicName ?? null,
-        status: ongoingSince ? 'down' : 'up',
+        status: ongoingSince ? 'down' : demo.degraded ? 'degraded' : 'up',
         failStreak: ongoingSince
           ? Math.round(((demo.downForMinutes ?? 0) * 60) / demo.intervalSeconds)
           : 0,
         lastCheckedAt: last?.checkedAt ?? null,
         lastResponseMs: last?.responseMs ?? null,
-        lastMessage: last?.message ?? null,
+        lastMessage: demo.degraded?.message ?? last?.message ?? null,
+        dueAt: demo.dueInDays !== undefined ? new Date(now + demo.dueInDays * DAY_MS) : null,
         sslExpiresAt: demo.type === 'http' ? new Date(now + 64 * DAY_MS) : null,
         heartbeatToken,
         lastHeartbeatAt,
@@ -285,11 +334,46 @@ async function main() {
       }
       if (incidentRows.length) await db.insert(incidents).values(incidentRows);
 
+      if (demo.baseMs !== null && demo.type !== 'heartbeat' && demo.name !== 'Тестовый стенд') {
+        regional.push({
+          monitorId: monitor.id,
+          baseMs: demo.baseMs,
+          blocked: demo.blockedInRegion ?? false,
+        });
+      }
+
       const longest = Math.max(...windows.map((w) => w.end - w.start), 0);
       console.log(
         `✓ ${demo.name}: ${rawChecks.length} checks, ${incidentRows.length} incidents (longest ${formatDuration(longest)})`,
       );
     }
+    // A probe in Moscow with fresh results: one monitor works from home but not from there
+    const [probe] = await db
+      .insert(probes)
+      .values({
+        name: 'Москва',
+        region: 'ru',
+        tokenHash: hashToken(randomBytes(24).toString('base64url')),
+        lastSeenAt: new Date(now - 20_000),
+      })
+      .returning();
+    if (!probe) throw new Error('insert failed');
+    if (regional.length) {
+      await db.insert(probeResults).values(
+        regional.map(({ monitorId, baseMs, blocked }) => ({
+          probeId: probe.id,
+          monitorId,
+          status: blocked ? ('down' as const) : ('up' as const),
+          responseMs: blocked ? null : Math.round(baseMs * 1.8),
+          message: blocked ? 'Нет ответа за 10000 мс' : null,
+          failStreak: blocked ? 6 : 0,
+          confirmedDown: blocked,
+          checkedAt: new Date(now - 30_000),
+        })),
+      );
+    }
+    console.log(`✓ Точка проверки «Москва»: ${regional.length} результатов`);
+
     console.log('\nDemo data is ready. Start the app with `npm run dev`.');
   } finally {
     await close();

@@ -2,12 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import {
   formatInterval,
   MONITOR_TYPES,
-  type MonitorStatus,
   type MonitorSummaryDto,
   type MonitorType,
 } from '@vigil/shared';
 import {
   Activity,
+  BellOff,
   CircleAlert,
   CircleCheck,
   type LucideIcon,
@@ -24,19 +24,31 @@ import { Chip, Skeleton } from '../../components/ui/card';
 import { inputClass } from '../../components/ui/field';
 import { Segmented } from '../../components/ui/segmented';
 import { cn } from '../../lib/cn';
-import { formatMs, formatUptime, greeting, plural } from '../../lib/format';
+import { formatUptime, greeting, plural } from '../../lib/format';
 import { timeAgo, useNow } from '../../lib/time';
+import { SilenceBanner } from '../silences/silence-banner';
+import { SilenceDialog } from '../silences/silence-dialog';
+import { silenceFor, silencesQuery } from '../silences/silences.api';
 import { MonitorSheet } from './monitor-sheet';
 import { overviewQuery } from './monitors.api';
-import { describeTarget, TYPE_META } from './presentation';
+import { describeTarget, isNetworkCheck, primaryFigure, TYPE_META } from './presentation';
 
 type Filter = 'all' | 'problems' | 'up' | 'paused';
 
-const matchesFilter: Record<Filter, (status: MonitorStatus) => boolean> = {
+const isBlocked = (monitor: MonitorSummaryDto) =>
+  monitor.regions.some((region) => region.confirmedDown);
+const isProblem = (monitor: MonitorSummaryDto) =>
+  needsAttention(monitor.status) || isBlocked(monitor);
+
+// a regional block ranks right after real problems: it works from here, but not for everyone
+const sortWeight = (monitor: MonitorSummaryDto) =>
+  STATUS_PRIORITY[monitor.status] - (isBlocked(monitor) && monitor.status !== 'down' ? 1.5 : 0);
+
+const matchesFilter: Record<Filter, (monitor: MonitorSummaryDto) => boolean> = {
   all: () => true,
-  problems: needsAttention,
-  up: (s) => s === 'up',
-  paused: (s) => s === 'paused',
+  problems: isProblem,
+  up: (m) => m.status === 'up',
+  paused: (m) => m.status === 'paused',
 };
 
 const isMonitorType = (value: string | null): value is MonitorType =>
@@ -48,6 +60,8 @@ export function MonitorsPage() {
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
+  const [silenceOpen, setSilenceOpen] = useState(false);
+  const { data: silences } = useQuery(silencesQuery);
 
   // The sheet lives in the URL (?new=http): the back button closes it and it can be bookmarked
   const newType = params.get('new');
@@ -70,7 +84,7 @@ export function MonitorsPage() {
     const list = monitors ?? [];
     return {
       all: list.length,
-      problems: list.filter((m) => needsAttention(m.status)).length,
+      problems: list.filter(isProblem).length,
       down: list.filter((m) => m.status === 'down').length,
       up: list.filter((m) => m.status === 'up').length,
       paused: list.filter((m) => m.status === 'paused').length,
@@ -85,17 +99,14 @@ export function MonitorsPage() {
   const visible = useMemo(() => {
     const query = search.trim().toLowerCase();
     return (monitors ?? [])
-      .filter((m) => matchesFilter[filter](m.status))
+      .filter((m) => matchesFilter[filter](m))
       .filter(
         (m) =>
           !query ||
           m.name.toLowerCase().includes(query) ||
           describeTarget(m).toLowerCase().includes(query),
       )
-      .sort(
-        (a, b) =>
-          STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status] || a.name.localeCompare(b.name),
-      );
+      .sort((a, b) => sortWeight(a) - sortWeight(b) || a.name.localeCompare(b.name));
   }, [monitors, filter, search]);
 
   const sheet = (
@@ -134,13 +145,21 @@ export function MonitorsPage() {
             {headline}
           </h1>
         </div>
-        <Button variant="primary" onClick={() => openSheet()}>
-          <Plus /> Новый монитор
-          <kbd className="ml-1 rounded-md bg-ink-fg/15 px-1.5 font-mono text-[11px] max-sm:hidden">
-            N
-          </kbd>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button onClick={() => setSilenceOpen(true)}>
+            <BellOff /> Тишина
+          </Button>
+          <Button variant="primary" onClick={() => openSheet()}>
+            <Plus /> Новый монитор
+            <kbd className="ml-1 rounded-md bg-ink-fg/15 px-1.5 font-mono text-[11px] max-sm:hidden">
+              N
+            </kbd>
+          </Button>
+        </div>
       </div>
+
+      <SilenceBanner />
+      <SilenceDialog open={silenceOpen} onClose={() => setSilenceOpen(false)} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile Icon={Activity} label="Всего мониторов" value={String(counts.all)} />
@@ -191,7 +210,11 @@ export function MonitorsPage() {
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((monitor) => (
-            <MonitorCard key={monitor.id} monitor={monitor} />
+            <MonitorCard
+              key={monitor.id}
+              monitor={monitor}
+              silenced={silenceFor(silences, monitor.id)?.monitorId === monitor.id}
+            />
           ))}
         </ul>
       )}
@@ -234,11 +257,13 @@ function StatTile({
   );
 }
 
-function MonitorCard({ monitor }: { monitor: MonitorSummaryDto }) {
+function MonitorCard({ monitor, silenced }: { monitor: MonitorSummaryDto; silenced: boolean }) {
   const now = useNow();
   const loud = needsAttention(monitor.status);
   const paused = monitor.status === 'paused';
-  const isHeartbeat = monitor.type === 'heartbeat';
+  const network = isNetworkCheck(monitor.type);
+  const figure = primaryFigure(monitor, now);
+  const blocked = monitor.regions.filter((region) => region.confirmedDown);
 
   return (
     <li>
@@ -255,6 +280,16 @@ function MonitorCard({ monitor }: { monitor: MonitorSummaryDto }) {
           <Chip className={loud ? 'bg-white/35 text-on-color' : undefined}>
             {TYPE_META[monitor.type].label}
           </Chip>
+          {blocked.length > 0 && (
+            <Chip className="bg-night text-white">
+              Недоступен: {blocked.map((region) => region.region.toUpperCase()).join(', ')}
+            </Chip>
+          )}
+          {silenced && (
+            <Chip className={loud ? 'bg-white/35 text-on-color' : undefined}>
+              <BellOff className="size-3.5" aria-hidden /> Тишина
+            </Chip>
+          )}
         </div>
 
         <div className="min-w-0">
@@ -272,15 +307,15 @@ function MonitorCard({ monitor }: { monitor: MonitorSummaryDto }) {
         <div className="mt-auto flex items-end justify-between gap-3">
           <div>
             <p className="font-display text-3xl font-semibold tracking-tight tabular">
-              {isHeartbeat ? formatUptime(monitor.uptime24h) : formatMs(monitor.lastResponseMs)}
+              {figure.value}
             </p>
-            <p className={cn('text-xs', loud ? 'opacity-70' : 'text-fg-muted')}>
-              {isHeartbeat ? 'аптайм за 24 ч' : 'последний ответ'}
-            </p>
+            <p className={cn('text-xs', loud ? 'opacity-70' : 'text-fg-muted')}>{figure.caption}</p>
           </div>
-          <div className="max-[380px]:hidden">
-            <Sparkline points={monitor.recentChecks} onColor={loud} width={110} />
-          </div>
+          {network && (
+            <div className="max-[380px]:hidden">
+              <Sparkline points={monitor.recentChecks} onColor={loud} width={110} />
+            </div>
+          )}
           <ArrowBadge onColor={loud} />
         </div>
 
@@ -288,7 +323,7 @@ function MonitorCard({ monitor }: { monitor: MonitorSummaryDto }) {
           {paused
             ? 'Проверки приостановлены'
             : `Каждые ${formatInterval(monitor.intervalSeconds)} · ${timeAgo(monitor.lastCheckedAt, now)}`}
-          {!isHeartbeat && !paused && ` · аптайм ${formatUptime(monitor.uptime24h)}`}
+          {network && !paused && ` · аптайм ${formatUptime(monitor.uptime24h)}`}
         </p>
       </Link>
     </li>

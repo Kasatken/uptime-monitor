@@ -3,6 +3,9 @@ import { DiscoveryModule } from '@nestjs/core';
 import { MonitorsModule } from '../monitors/monitors.module.js';
 import { CheckRunner } from './check-runner.service.js';
 import { CheckerRegistry } from './checkers/checker.registry.js';
+import { DeadlineChecker } from './checkers/deadline.checker.js';
+import { DnsChecker } from './checkers/dns.checker.js';
+import { DomainExpiryLookup } from './checkers/domain-expiry.lookup.js';
 import { HeartbeatChecker } from './checkers/heartbeat.checker.js';
 import { HttpChecker } from './checkers/http.checker.js';
 import { TcpChecker } from './checkers/tcp.checker.js';
@@ -18,7 +21,10 @@ import { RetentionService } from './retention.service.js';
   providers: [
     HttpChecker,
     TcpChecker,
+    DnsChecker,
     HeartbeatChecker,
+    DeadlineChecker,
+    DomainExpiryLookup,
     TlsCertificateProbe,
     CheckerRegistry,
     ChecksRepository,

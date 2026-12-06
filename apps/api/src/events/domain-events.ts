@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import type { MonitorStatus } from '@vigil/shared';
+import type { MonitorStatus, RegionalStatusDto } from '@vigil/shared';
 import type { CheckRecord, IncidentRecord, MonitorRecord } from '../database/schema.js';
 
 export const DomainEvent = {
@@ -10,6 +10,10 @@ export const DomainEvent = {
   MonitorStatusChanged: 'monitor.status-changed',
   IncidentOpened: 'incident.opened',
   IncidentResolved: 'incident.resolved',
+  RegionChecked: 'region.checked',
+  RegionChanged: 'region.changed',
+  SilencesChanged: 'silences.changed',
+  ProbesChanged: 'probes.changed',
 } as const;
 
 export interface MonitorSavedEvent {
@@ -36,6 +40,11 @@ export interface IncidentEvent {
   monitor: MonitorRecord;
 }
 
+export interface RegionEvent {
+  monitor: MonitorRecord;
+  region: RegionalStatusDto;
+}
+
 interface DomainEventPayloads {
   [DomainEvent.MonitorSaved]: MonitorSavedEvent;
   [DomainEvent.MonitorRemoved]: MonitorRemovedEvent;
@@ -43,6 +52,12 @@ interface DomainEventPayloads {
   [DomainEvent.MonitorStatusChanged]: MonitorStatusChangedEvent;
   [DomainEvent.IncidentOpened]: IncidentEvent;
   [DomainEvent.IncidentResolved]: IncidentEvent;
+  /** every probe result */
+  [DomainEvent.RegionChecked]: RegionEvent;
+  /** a region became confirmed down, or came back */
+  [DomainEvent.RegionChanged]: RegionEvent;
+  [DomainEvent.SilencesChanged]: null;
+  [DomainEvent.ProbesChanged]: null;
 }
 
 @Injectable()

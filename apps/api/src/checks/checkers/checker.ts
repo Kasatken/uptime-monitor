@@ -1,15 +1,12 @@
 import { DiscoveryService } from '@nestjs/core';
-import type { CheckStatus, MonitorConfigMap, MonitorType } from '@vigil/shared';
+import type { CheckOutcome as BaseOutcome } from '@vigil/checks';
+import type { MonitorConfigMap, MonitorType } from '@vigil/shared';
 import type { MonitorRecord } from '../../database/schema.js';
 
-export interface CheckOutcome {
-  status: CheckStatus;
-  responseMs: number | null;
-  statusCode?: number;
-  message?: string;
-  /** undefined = this checker doesn't know about certificates, keep the stored value */
-  sslExpiresAt?: Date | null;
-}
+export type CheckOutcome = BaseOutcome & {
+  /** Deadline monitors: the date being watched. undefined = keep the stored value */
+  dueAt?: Date | null;
+};
 
 export type MonitorOf<T extends MonitorType> = Omit<MonitorRecord, 'type' | 'config'> & {
   type: T;

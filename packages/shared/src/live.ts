@@ -1,6 +1,7 @@
 import type { CheckDto, CheckStatus } from './check.js';
 import type { IncidentDto } from './incident.js';
 import type { MonitorDto, MonitorStatus } from './monitor.js';
+import type { RegionalStatusDto } from './probe.js';
 
 export const LIVE_PATH = '/api/live';
 
@@ -22,6 +23,9 @@ export interface LiveEvents {
   'monitor:removed': { id: string };
   'incident:opened': IncidentDto;
   'incident:resolved': IncidentDto;
+  'region:checked': { monitorId: string; region: RegionalStatusDto };
+  'silences:changed': null;
+  'probes:changed': null;
   'status:checked': PublicCheckEvent;
   'status:invalidated': null;
 }

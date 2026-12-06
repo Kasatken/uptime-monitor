@@ -1,4 +1,5 @@
 import type { MonitorDto } from './monitor.js';
+import type { RegionalStatusDto } from './probe.js';
 
 export const CHECK_STATUSES = ['up', 'degraded', 'down'] as const;
 export type CheckStatus = (typeof CHECK_STATUSES)[number];
@@ -18,6 +19,7 @@ export type CheckPointDto = Pick<CheckDto, 'status' | 'responseMs' | 'checkedAt'
 export type MonitorSummaryDto = MonitorDto & {
   uptime24h: number | null;
   recentChecks: CheckPointDto[];
+  regions: RegionalStatusDto[];
 };
 
 export interface DailyUptimeDto {

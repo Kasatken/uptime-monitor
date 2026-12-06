@@ -23,6 +23,13 @@ const envSchema = z.object({
 
   STATUS_PAGE_TITLE: z.string().default('Статус сервисов'),
   WEB_DIST_DIR: optionalString,
+  PROBE_AGENT_PATH: optionalString,
+  // Bearer token for GET /api/metrics; the endpoint does not exist without it
+  METRICS_TOKEN: z.preprocess(
+    emptyToUndefined,
+    z.string().min(16, 'METRICS_TOKEN must be at least 16 characters').optional(),
+  ),
+  TELEGRAM_COMMANDS: z.enum(['true', 'false']).default('true'),
 
   TELEGRAM_BOT_TOKEN: optionalString,
   TELEGRAM_CHAT_ID: optionalString,
@@ -61,6 +68,9 @@ export class AppConfig {
   readonly appOrigin: string;
   readonly cookieSecure: boolean;
   readonly webDistDir?: string;
+  readonly probeAgentPath?: string;
+  readonly metricsToken?: string;
+  readonly telegramCommands: boolean;
   readonly adminPassword: string;
   readonly jwtSecret: string;
   readonly database: { url?: string; pgliteDir: string };
@@ -79,6 +89,9 @@ export class AppConfig {
     this.appOrigin = new URL(env.APP_URL).origin;
     this.cookieSecure = env.APP_URL.startsWith('https://');
     this.webDistDir = env.WEB_DIST_DIR;
+    this.probeAgentPath = env.PROBE_AGENT_PATH;
+    this.metricsToken = env.METRICS_TOKEN;
+    this.telegramCommands = env.TELEGRAM_COMMANDS === 'true';
     this.adminPassword = env.ADMIN_PASSWORD;
     this.jwtSecret = env.JWT_SECRET;
     this.database = { url: env.DATABASE_URL, pgliteDir: env.PGLITE_DIR };

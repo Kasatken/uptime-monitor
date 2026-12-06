@@ -16,10 +16,10 @@ export class WebhookNotifier implements Notifier {
       body: JSON.stringify({
         text,
         content: text,
-        event: alert.kind === 'down' ? 'monitor.down' : 'monitor.recovered',
+        event: `monitor.${alert.kind}`,
         monitor: { name: alert.monitorName, target: alert.target },
         cause: alert.cause,
-        startedAt: alert.startedAt.toISOString(),
+        region: alert.region ?? null,
         downtimeMs: alert.downtimeMs ?? null,
         link: alert.link,
       }),

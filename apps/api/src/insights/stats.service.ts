@@ -4,6 +4,7 @@ import { ChecksRepository } from '../checks/checks.repository.js';
 import { hoursAgo, lastUtcDays } from '../common/time.js';
 import type { MonitorRecord } from '../database/schema.js';
 import { toMonitorDto } from '../monitors/monitor.mapper.js';
+import { ProbesRepository } from '../probes/probes.repository.js';
 import { aggregateUptime, buildDailySeries } from './daily-series.js';
 
 const SPARKLINE_POINTS = 40;
@@ -11,19 +12,24 @@ export const HISTORY_DAYS = 90;
 
 @Injectable()
 export class StatsService {
-  constructor(private readonly checks: ChecksRepository) {}
+  constructor(
+    private readonly checks: ChecksRepository,
+    private readonly probes: ProbesRepository,
+  ) {}
 
   async summarize(monitors: MonitorRecord[]): Promise<MonitorSummaryDto[]> {
     const ids = monitors.map((monitor) => monitor.id);
-    const [points, uptime] = await Promise.all([
+    const [points, uptime, regions] = await Promise.all([
       this.checks.recentPoints(ids, SPARKLINE_POINTS),
       this.checks.uptimeSince(ids, hoursAgo(24)),
+      this.probes.regionsFor(ids),
     ]);
 
     return monitors.map((monitor) => ({
       ...toMonitorDto(monitor),
       uptime24h: uptime.get(monitor.id) ?? null,
       recentChecks: points.get(monitor.id) ?? [],
+      regions: regions.get(monitor.id) ?? [],
     }));
   }
 

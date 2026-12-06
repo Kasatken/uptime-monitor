@@ -1,5 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type CheckDto, type CheckPointDto, formatDuration } from '@vigil/shared';
+import {
+  type CheckDto,
+  type CheckPointDto,
+  formatDuration,
+  type RegionalStatusDto,
+} from '@vigil/shared';
 import { toast } from 'sonner';
 import { useLiveEvent } from '../../live/live-provider';
 import { incidentKeys } from '../incidents/incidents.api';
@@ -12,6 +17,8 @@ import {
   SPARKLINE_POINTS,
   storeMonitor,
 } from '../monitors/monitors.api';
+import { probesQuery, regionsQuery } from '../probes/probes.api';
+import { silencesQuery } from '../silences/silences.api';
 
 const toPoint = ({ status, responseMs, checkedAt }: CheckDto): CheckPointDto => ({
   status,
@@ -54,6 +61,29 @@ export function useAdminLiveSync() {
   useLiveEvent('monitor:removed', ({ id }) => {
     queryClient.setQueryData(overviewQuery.queryKey, (list) => list?.filter((m) => m.id !== id));
     queryClient.removeQueries({ queryKey: monitorKeys.detail(id) });
+  });
+
+  useLiveEvent('region:checked', ({ monitorId, region }) => {
+    const replace = (regions: RegionalStatusDto[]) => [
+      ...regions.filter((r) => r.probeId !== region.probeId),
+      region,
+    ];
+    queryClient.setQueryData(overviewQuery.queryKey, (list) =>
+      list?.map((item) =>
+        item.id === monitorId ? { ...item, regions: replace(item.regions) } : item,
+      ),
+    );
+    queryClient.setQueryData(regionsQuery(monitorId).queryKey, (regions) =>
+      regions ? replace(regions) : regions,
+    );
+  });
+
+  useLiveEvent('silences:changed', () => {
+    void queryClient.invalidateQueries({ queryKey: silencesQuery.queryKey });
+  });
+
+  useLiveEvent('probes:changed', () => {
+    void queryClient.invalidateQueries({ queryKey: probesQuery.queryKey });
   });
 
   useLiveEvent('incident:opened', (incident) => {

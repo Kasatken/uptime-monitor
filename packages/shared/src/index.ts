@@ -9,4 +9,6 @@ export * from './format.js';
 export * from './incident.js';
 export * from './live.js';
 export * from './monitor.js';
+export * from './probe.js';
+export * from './silence.js';
 export * from './status-page.js';

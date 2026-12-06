@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const MONITOR_TYPES = ['http', 'tcp', 'heartbeat'] as const;
+export const MONITOR_TYPES = ['http', 'tcp', 'dns', 'heartbeat', 'deadline'] as const;
 export type MonitorType = (typeof MONITOR_TYPES)[number];
 
 export const MONITOR_STATUSES = ['pending', 'up', 'degraded', 'down', 'paused'] as const;
@@ -14,6 +14,11 @@ const timeoutMs = z
   .min(1_000, 'Не меньше 1000 мс')
   .max(30_000, 'Не больше 30 000 мс');
 const degradedAfterMs = z.number().int().min(50).max(30_000).optional();
+
+const ipAddress = z.union([z.ipv4(), z.ipv6()]);
+export const isIpAddress = (value: string) => ipAddress.safeParse(value).success;
+
+export const HOSTNAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i;
 
 const STATUS_SPEC = /^\s*\d{3}(\s*-\s*\d{3})?(\s*,\s*\d{3}(\s*-\s*\d{3})?)*\s*$/;
 
@@ -43,6 +48,71 @@ export const tcpConfigSchema = z.object({
   degradedAfterMs,
 });
 
+export const dnsConfigSchema = z.object({
+  hostname: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(HOSTNAME, 'Введите домен, например node.example.com'),
+  recordType: z.enum(['A', 'AAAA']).default('A'),
+  expected: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .refine(
+      (value) => !value || value.split(',').every((ip) => isIpAddress(ip.trim())),
+      'IP-адреса через запятую, например 84.32.188.233',
+    ),
+  resolver: z
+    .string()
+    .trim()
+    .optional()
+    .refine((value) => !value || isIpAddress(value), 'IP-адрес DNS-сервера, например 1.1.1.1'),
+  timeoutMs: timeoutMs.default(5_000),
+});
+
+export const DEADLINE_REPEATS = ['none', 'monthly', 'yearly'] as const;
+
+export const deadlineConfigSchema = z
+  .object({
+    source: z.enum(['date', 'domain']).default('date'),
+    date: z.string().optional(),
+    repeat: z.enum(DEADLINE_REPEATS).default('none'),
+    domain: z.string().trim().toLowerCase().optional(),
+    warnDays: z
+      .number({ error: 'Укажите число' })
+      .int()
+      .min(1, 'От 1 до 90')
+      .max(90, 'От 1 до 90')
+      .default(7),
+    alertDays: z
+      .number({ error: 'Укажите число' })
+      .int()
+      .min(0, 'От 0 до 30')
+      .max(30, 'От 0 до 30')
+      .default(2),
+  })
+  .superRefine((config, ctx) => {
+    if (config.source === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(config.date ?? '')) {
+      ctx.addIssue({ code: 'custom', path: ['date'], message: 'Укажите дату' });
+    }
+    if (config.source === 'domain' && !HOSTNAME.test(config.domain ?? '')) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['domain'],
+        message: 'Введите домен, например example.com',
+      });
+    }
+    if (config.alertDays >= config.warnDays) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['alertDays'],
+        message: 'Тревога должна быть позже предупреждения',
+      });
+    }
+  });
+
 export const heartbeatConfigSchema = z.object({
   graceSeconds: z.number().int().min(0).max(86_400).default(60),
 });
@@ -50,18 +120,24 @@ export const heartbeatConfigSchema = z.object({
 export type HttpConfig = z.output<typeof httpConfigSchema>;
 export type TcpConfig = z.output<typeof tcpConfigSchema>;
 export type HeartbeatConfig = z.output<typeof heartbeatConfigSchema>;
+export type DnsConfig = z.output<typeof dnsConfigSchema>;
+export type DeadlineConfig = z.output<typeof deadlineConfigSchema>;
 
 export interface MonitorConfigMap {
   http: HttpConfig;
   tcp: TcpConfig;
+  dns: DnsConfig;
   heartbeat: HeartbeatConfig;
+  deadline: DeadlineConfig;
 }
 export type MonitorConfig = MonitorConfigMap[MonitorType];
 
 export const monitorConfigSchemas = {
   http: httpConfigSchema,
   tcp: tcpConfigSchema,
+  dns: dnsConfigSchema,
   heartbeat: heartbeatConfigSchema,
+  deadline: deadlineConfigSchema,
 } satisfies Record<MonitorType, z.ZodType>;
 
 /*
@@ -90,7 +166,9 @@ const createBase = z.object({
 export const createMonitorSchema = z.discriminatedUnion('type', [
   createBase.extend({ type: z.literal('http'), config: httpConfigSchema }),
   createBase.extend({ type: z.literal('tcp'), config: tcpConfigSchema }),
+  createBase.extend({ type: z.literal('dns'), config: dnsConfigSchema }),
   createBase.extend({ type: z.literal('heartbeat'), config: heartbeatConfigSchema }),
+  createBase.extend({ type: z.literal('deadline'), config: deadlineConfigSchema }),
 ]);
 export type CreateMonitorInput = z.output<typeof createMonitorSchema>;
 export type CreateMonitorFormValues = z.input<typeof createMonitorSchema>;
@@ -113,11 +191,15 @@ interface MonitorDtoBase {
   lastResponseMs: number | null;
   lastMessage: string | null;
   sslExpiresAt: string | null;
+  dueAt: string | null;
   heartbeatToken: string | null;
   lastHeartbeatAt: string | null;
   createdAt: string;
 }
 
-export type MonitorDto = {
-  [K in MonitorType]: MonitorDtoBase & { type: K; config: MonitorConfigMap[K] };
+/** `type` and `config` together, so narrowing on `type` narrows `config` too. */
+export type MonitorTarget = {
+  [K in MonitorType]: { type: K; config: MonitorConfigMap[K] };
 }[MonitorType];
+
+export type MonitorDto = MonitorDtoBase & MonitorTarget;

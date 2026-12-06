@@ -38,6 +38,8 @@ export const monitors = pgTable('monitors', {
   lastResponseMs: integer(),
   lastMessage: text(),
   sslExpiresAt: timestamptz(),
+  // deadline monitors: the date being watched (payment, domain expiry)
+  dueAt: timestamptz(),
 
   heartbeatToken: text().unique(),
   lastHeartbeatAt: timestamptz(),
@@ -101,7 +103,48 @@ export const incidents = pgTable(
   ],
 );
 
+export const silences = pgTable('silences', {
+  id: uuid().primaryKey().defaultRandom(),
+  // null = every monitor
+  monitorId: uuid().references(() => monitors.id, { onDelete: 'cascade' }),
+  endsAt: timestamptz().notNull(),
+  reason: text(),
+  createdAt: timestamptz().notNull().defaultNow(),
+});
+
+export const probes = pgTable('probes', {
+  id: uuid().primaryKey().defaultRandom(),
+  name: text().notNull(),
+  region: text().notNull(),
+  tokenHash: text().notNull().unique(),
+  lastSeenAt: timestamptz(),
+  createdAt: timestamptz().notNull().defaultNow(),
+});
+
+// Only the latest result per probe and monitor: enough to tell "down everywhere" from "down in one region".
+export const probeResults = pgTable(
+  'probe_results',
+  {
+    probeId: uuid()
+      .notNull()
+      .references(() => probes.id, { onDelete: 'cascade' }),
+    monitorId: uuid()
+      .notNull()
+      .references(() => monitors.id, { onDelete: 'cascade' }),
+    status: checkStatus().notNull(),
+    responseMs: integer(),
+    message: text(),
+    failStreak: integer().notNull().default(0),
+    confirmedDown: boolean().notNull().default(false),
+    checkedAt: timestamptz().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.probeId, t.monitorId] })],
+);
+
 export type MonitorRecord = typeof monitors.$inferSelect;
 export type NewMonitorRecord = typeof monitors.$inferInsert;
 export type CheckRecord = typeof checks.$inferSelect;
 export type IncidentRecord = typeof incidents.$inferSelect;
+export type SilenceRecord = typeof silences.$inferSelect;
+export type ProbeRecord = typeof probes.$inferSelect;
+export type ProbeResultRecord = typeof probeResults.$inferSelect;

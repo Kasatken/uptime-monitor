@@ -1,0 +1,21 @@
+{
+  "name": "@vigil/probe",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote probe: runs checks from another region and reports to Vigil. Builds into one dependency-free file.",
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vigil/checks": "*",
+    "@vigil/shared": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  }
+}

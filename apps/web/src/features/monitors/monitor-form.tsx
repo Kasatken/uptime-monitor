@@ -22,6 +22,7 @@ import { TYPE_META } from './presentation';
 type FormValues = CreateMonitorFormValues;
 
 const HEARTBEAT_PERIODS = [300, 3600, 21_600, 86_400] as const;
+const DEADLINE_PERIODS = [3600, 21_600, 86_400] as const;
 
 const DEFAULTS: { [K in MonitorType]: Extract<FormValues, { type: K }> } = {
   http: {
@@ -50,6 +51,25 @@ const DEFAULTS: { [K in MonitorType]: Extract<FormValues, { type: K }> } = {
     isPublic: false,
     publicName: '',
     config: { graceSeconds: 300 },
+  },
+  dns: {
+    type: 'dns',
+    name: '',
+    intervalSeconds: 300,
+    failureThreshold: 2,
+    isPublic: false,
+    publicName: '',
+    config: { hostname: '', recordType: 'A', expected: '', resolver: '', timeoutMs: 5_000 },
+  },
+  deadline: {
+    type: 'deadline',
+    name: '',
+    intervalSeconds: 3600,
+    // the warning and alert days already decide when to bother you
+    failureThreshold: 1,
+    isPublic: false,
+    publicName: '',
+    config: { source: 'date', date: '', repeat: 'none', domain: '', warnDays: 7, alertDays: 2 },
   },
 };
 
@@ -130,9 +150,17 @@ export function MonitorForm({
     }
   });
 
-  const intervalOptions = (type === 'heartbeat' ? HEARTBEAT_PERIODS : INTERVAL_PRESETS).map(
-    (value) => ({ value: value as number, label: formatInterval(value) }),
-  );
+  const deadlineSource = watch('config.source' as Path<FormValues>);
+  const periods =
+    type === 'heartbeat'
+      ? HEARTBEAT_PERIODS
+      : type === 'deadline'
+        ? DEADLINE_PERIODS
+        : INTERVAL_PRESETS;
+  const intervalOptions = periods.map((value) => ({
+    value: value as number,
+    label: formatInterval(value),
+  }));
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
@@ -246,6 +274,130 @@ export function MonitorForm({
           </div>
         )}
 
+        {type === 'dns' && (
+          <>
+            <div className="grid grid-cols-[1fr_6.5rem] gap-3">
+              <Field label="Домен" error={error('config.hostname')}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    {...register('config.hostname' as Path<FormValues>)}
+                    placeholder="node.example.com"
+                    className="font-mono text-[14px]"
+                  />
+                )}
+              </Field>
+              <Field label="Запись">
+                {(props) => (
+                  <Select {...props} {...register('config.recordType' as Path<FormValues>)}>
+                    <option>A</option>
+                    <option>AAAA</option>
+                  </Select>
+                )}
+              </Field>
+            </div>
+            <Field
+              label="Должен указывать на"
+              hint="IP через запятую. Пусто — достаточно, чтобы домен вообще резолвился."
+              error={error('config.expected')}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  {...register('config.expected' as Path<FormValues>)}
+                  placeholder="84.32.188.233"
+                  className="font-mono text-[14px]"
+                />
+              )}
+            </Field>
+          </>
+        )}
+
+        {type === 'deadline' && (
+          <>
+            <div className="space-y-2">
+              <span className="block text-[13px] font-semibold">Откуда брать дату</span>
+              <Controller
+                control={control}
+                name={'config.source' as Path<FormValues>}
+                render={({ field }) => (
+                  <Segmented
+                    label="Источник даты"
+                    size="sm"
+                    value={field.value as string}
+                    onChange={field.onChange}
+                    options={[
+                      { value: 'date', label: 'Указать дату' },
+                      { value: 'domain', label: 'Срок домена' },
+                    ]}
+                  />
+                )}
+              />
+            </div>
+            {deadlineSource === 'domain' ? (
+              <Field
+                label="Домен"
+                hint="Дата возьмётся из реестра (RDAP). Если реестр её не отдаёт, укажите дату вручную."
+                error={error('config.domain')}
+              >
+                {(props) => (
+                  <Input
+                    {...props}
+                    {...register('config.domain' as Path<FormValues>)}
+                    placeholder="example.com"
+                    className="font-mono text-[14px]"
+                  />
+                )}
+              </Field>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <Field label="Дата" error={error('config.date')}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      {...register('config.date' as Path<FormValues>)}
+                      type="date"
+                    />
+                  )}
+                </Field>
+                <Field label="Повторять">
+                  {(props) => (
+                    <Select {...props} {...register('config.repeat' as Path<FormValues>)}>
+                      <option value="none">Один раз</option>
+                      <option value="monthly">Каждый месяц</option>
+                      <option value="yearly">Каждый год</option>
+                    </Select>
+                  )}
+                </Field>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Предупредить за, дней" error={error('config.warnDays')}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    {...register('config.warnDays' as Path<FormValues>, { valueAsNumber: true })}
+                    type="number"
+                    min={1}
+                    className="tabular"
+                  />
+                )}
+              </Field>
+              <Field label="Тревога за, дней" error={error('config.alertDays')}>
+                {(props) => (
+                  <Input
+                    {...props}
+                    {...register('config.alertDays' as Path<FormValues>, { valueAsNumber: true })}
+                    type="number"
+                    min={0}
+                    className="tabular"
+                  />
+                )}
+              </Field>
+            </div>
+          </>
+        )}
+
         <div className="space-y-2">
           <span className="block text-[13px] font-semibold">
             {type === 'heartbeat' ? 'Задача должна присылать сигнал каждые' : 'Проверять каждые'}
@@ -313,7 +465,37 @@ export function MonitorForm({
               )}
             </Field>
 
-            {type !== 'heartbeat' && (
+            {type === 'dns' && (
+              <>
+                <Field label="Таймаут, мс" error={error('config.timeoutMs')}>
+                  {(props) => (
+                    <Input
+                      {...props}
+                      {...register('config.timeoutMs' as Path<FormValues>, { valueAsNumber: true })}
+                      type="number"
+                      step={500}
+                      className="bg-surface tabular"
+                    />
+                  )}
+                </Field>
+                <Field
+                  label="DNS-сервер"
+                  hint="Пусто — системный. Например 1.1.1.1"
+                  error={error('config.resolver')}
+                >
+                  {(props) => (
+                    <Input
+                      {...props}
+                      {...register('config.resolver' as Path<FormValues>)}
+                      placeholder="1.1.1.1"
+                      className="bg-surface font-mono text-[14px]"
+                    />
+                  )}
+                </Field>
+              </>
+            )}
+
+            {(type === 'http' || type === 'tcp') && (
               <>
                 <Field label="Таймаут, мс" error={error('config.timeoutMs')}>
                   {(props) => (
