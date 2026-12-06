@@ -15,8 +15,31 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build -w @vigil/shared
+      - run: npm run build -w @vigil/shared -w @vigil/checks
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image and start the stack
+        run: |
+          cat > .env <<ENV
+          NODE_ENV=development
+          APP_URL=http://localhost:3000
+          ADMIN_PASSWORD=ci-password-123456
+          JWT_SECRET=$(openssl rand -hex 32)
+          POSTGRES_PASSWORD=$(openssl rand -hex 16)
+          ENV
+          docker compose up -d --build --wait
+      - name: Smoke test
+        run: |
+          curl -fsS http://localhost:3000/api/health
+          curl -fsS http://localhost:3000/ | grep -q '<div id="root">'
+          curl -fsS -o /dev/null http://localhost:3000/api/probe/agent.mjs
+      - name: Logs
+        if: failure()
+        run: docker compose logs

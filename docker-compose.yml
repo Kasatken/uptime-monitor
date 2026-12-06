@@ -1,0 +1,38 @@
+# docker compose up -d --build
+# Settings come from .env next to this file: cp .env.docker.example .env
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: vigil
+      POSTGRES_DB: vigil
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    # a few monitors need very little; Postgres defaults are sized for a real server
+    command: ["postgres", "-c", "shared_buffers=32MB", "-c", "max_connections=20"]
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vigil -d vigil"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  vigil:
+    build: .
+    image: vigil:latest
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://vigil:${POSTGRES_PASSWORD}@postgres:5432/vigil
+      # requests reach the container from the Docker network, through Caddy or tailscale serve on the host
+      TRUST_PROXY: loopback,uniquelocal
+    # localhost only: put Caddy or `tailscale serve` in front for HTTPS
+    ports:
+      - "127.0.0.1:3000:3000"
+
+volumes:
+  postgres-data:
