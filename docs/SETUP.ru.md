@@ -108,6 +108,21 @@ npm run build
 
 Цифры с ограничением кучи из команды запуска (`--max-old-space-size=128`), без него Node занимает примерно вдвое больше. Встроенного PGlite хватает для личного сервера; отдельный Postgres (`sudo apt install postgresql`) экономнее, если он у вас уже стоит. Процессор почти не нужен: шесть мониторов с проверкой раз в минуту занимают меньше 1% одного ядра.
 
+### Или через Docker Compose
+
+Если на сервере уже есть Docker, разделы 2 и 3 можно заменить одной командой: поднимутся Vigil и отдельный Postgres.
+
+```bash
+git clone https://github.com/Kasatken/uptime-monitor.git /opt/vigil
+cd /opt/vigil
+cp .env.docker.example .env
+nano .env        # APP_URL, ADMIN_PASSWORD, JWT_SECRET, POSTGRES_PASSWORD (только hex: openssl rand -hex 32)
+docker compose up -d --build
+docker compose logs -f vigil
+```
+
+Приложение слушает только `127.0.0.1:3000`, HTTPS даёт Caddy из раздела 4 (или `tailscale serve`). Данные Postgres лежат в томе `postgres-data`. Чтобы попробовать на ноутбуке по `http://localhost:3000`, раскомментируйте `NODE_ENV=development` в `.env`.
+
 ## 3. Автозапуск через systemd
 
 Создайте пользователя и сервис:
@@ -179,7 +194,11 @@ Caddy должен работать **на той же машине**: прил�
 
 ## 5. Уведомления в Telegram
 
-Vigil пишет в Telegram, когда монитор упал и когда снова заработал (со временем простоя).
+Vigil пишет в Telegram:
+
+- 🔴 монитор упал и 🟢 снова заработал (со временем простоя);
+- 🟡 предупреждение: SSL скоро истекает, ответ медленнее порога, срок близко (не чаще раза в 6 часов на монитор);
+- 🚫 сервис недоступен из другой страны, хотя отсюда работает (см. раздел 7).
 
 1. Откройте [@BotFather](https://t.me/BotFather), отправьте `/newbot`, придумайте имя. Скопируйте токен вида `123456:ABC...`.
 2. Напишите своему боту любое сообщение (например, `/start`). Без этого бот не сможет вам писать.
@@ -198,7 +217,22 @@ Vigil пишет в Telegram, когда монитор упал и когда �
 
 Проверка: создайте TCP-монитор на заведомо закрытый порт (например, `127.0.0.1:5999`, «Тревога после» = 1). Через минуту придёт сообщение «🔴 … не работает». Потом удалите монитор.
 
-Slack, Discord или свой бот: укажите `ALERT_WEBHOOK_URL`, Vigil отправит туда JSON с полями `text` (Slack) и `content` (Discord).
+### Команды бота
+
+Бот отвечает в чате `TELEGRAM_CHAT_ID` (сообщения из других чатов он игнорирует):
+
+| Команда            | Что делает                                                     |
+| ------------------ | -------------------------------------------------------------- |
+| `/status`          | сводка: что лежит, что с проблемами, сколько работает          |
+| `/mute 1h`         | не присылать уведомления час; можно `30m`, `2h30m`, `1d`, `2ч` |
+| `/mute 2h переезд` | то же с причиной, она будет видна в панели                     |
+| `/unmute`          | снова присылать уведомления                                    |
+
+Список команд появится в меню бота сам. Если тот же бот уже читает обновления в другой программе, Telegram разрешает только одного читателя: задайте `TELEGRAM_COMMANDS=false`, и Vigil будет только отправлять сообщения.
+
+Тишину можно включить и в панели: кнопка «Тишина» на главной (для всех мониторов) или на странице монитора (для одного). Проверки и история продолжаются, молчат только уведомления.
+
+Slack, Discord или свой бот: укажите `ALERT_WEBHOOK_URL`, Vigil отправит туда JSON с полями `text` (Slack) и `content` (Discord), а также `event` (`monitor.down`, `monitor.recovered`, `monitor.warning`, `monitor.region-down`, `monitor.region-recovered`) для своих обработчиков.
 
 ## 6. Подключаем свои сервисы
 
@@ -216,6 +250,19 @@ Slack, Discord или свой бот: укажите `ALERT_WEBHOOK_URL`, Vigil
 ### VPS
 
 Тип «TCP-порт»: `ваш-сервер:22` (SSH), `:5432` (Postgres), `:443` и так далее. Проверяется, что порт принимает соединения.
+
+### DNS
+
+Тип «DNS»: имя (например, `example.com`) и тип записи A или AAAA. В поле «Ожидаемые адреса» перечислите IP через запятую: монитор упадёт, если в ответе окажется адрес не из списка. Так видно и перехват записи, и забытый переезд на новый сервер. В дополнительных настройках можно задать свой DNS-сервер, например `1.1.1.1`.
+
+### Сроки: оплата сервера, домен
+
+Тип «Срок»:
+
+- **Указать дату** — дата и повтор: разово, каждый месяц (оплата VPS) или каждый год. После даты монитор сам перейдёт на следующий период.
+- **Срок домена** — Vigil узнает дату окончания регистрации через RDAP (раз в 12 часов) и покажет её на карточке.
+
+«Предупредить за» N дней — монитор пожелтеет и придёт 🟡; «Тревога за» M дней — монитор станет красным, откроется инцидент.
 
 ### Cron-задачи и бэкапы
 
@@ -240,16 +287,84 @@ Slack, Discord или свой бот: укажите `ALERT_WEBHOOK_URL`, Vigil
 
 У каждого монитора есть переключатель «Показывать на странице статуса» и поле «Публичное название». Посетители видят только название, статус и аптайм. Адреса, хосты и тексты ошибок не показываются никогда.
 
-## 7. Безопасность: короткий чек-лист
+## 7. Проверки из других стран
+
+Сервер с Vigil видит ваши сайты из одной сети. Чтобы узнать, открывается ли сайт, например, из России, поставьте там **агента**: это один файл на Node.js, ему не нужны ни база, ни открытый порт. Агент сам забирает список HTTP, TCP и DNS мониторов и отправляет результаты.
+
+1. В панели откройте «Регионы», введите название (`Москва`) и код страны (`RU`), нажмите «Создать и получить команду».
+2. Скопируйте команды. **Токен показывается один раз**, в базе хранится только его хеш.
+3. На сервере в нужной стране (нужен Node.js 24+):
+
+   ```bash
+   sudo useradd --system --home /opt/vigil-probe vigil-probe
+   sudo mkdir -p /opt/vigil-probe && cd /opt/vigil-probe
+   sudo curl -fsSo vigil-probe.mjs https://status.example.com/api/probe/agent.mjs
+   sudo nano /etc/systemd/system/vigil-probe.service
+   ```
+
+   ```ini
+   [Unit]
+   Description=Vigil probe
+   After=network-online.target
+   Wants=network-online.target
+
+   [Service]
+   User=vigil-probe
+   WorkingDirectory=/opt/vigil-probe
+   Environment=VIGIL_URL=https://status.example.com
+   Environment=PROBE_TOKEN=vgp_...
+   ExecStart=/usr/bin/node --max-old-space-size=48 vigil-probe.mjs
+   Restart=always
+   RestartSec=10
+   NoNewPrivileges=true
+   ProtectSystem=strict
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   ```bash
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now vigil-probe
+   journalctl -u vigil-probe -f    # «запущен, проверок: N»
+   ```
+
+Агенту нужен доступ к Vigil по адресу `VIGIL_URL`. Если Vigil стоит дома за Tailscale, добавьте сервер агента в ту же сеть Tailscale и укажите адрес вида `https://vigil.ваша-сеть.ts.net`.
+
+Как это выглядит: на странице монитора появится карточка «Из других регионов». Если отсюда сайт работает, а из региона нет столько проверок подряд, сколько указано в «Тревога после», на карточке будет «Недоступен: RU» и придёт 🚫. Если монитор не работает у всех, отдельной региональной тревоги не будет.
+
+Удалите агента в панели — его токен сразу перестанет работать.
+
+## 8. Prometheus и Grafana
+
+Задайте `METRICS_TOKEN` (не короче 16 символов, например `openssl rand -hex 24`) и перезапустите Vigil. Без него `/api/metrics` отвечает 404.
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: vigil
+    scheme: https
+    metrics_path: /api/metrics
+    authorization:
+      credentials: <METRICS_TOKEN>
+    static_configs:
+      - targets: [status.example.com]
+```
+
+Метрики: `vigil_monitor_up`, `vigil_monitor_degraded`, `vigil_monitor_response_ms`, `vigil_monitor_uptime_24h_ratio`, `vigil_monitor_cert_expiry_timestamp_seconds`, `vigil_monitor_due_timestamp_seconds`, `vigil_region_up`, `vigil_incidents_open`, `vigil_probe_last_seen_timestamp_seconds`. У мониторов метки `id`, `name` и `type`, у региональных ещё `probe` и `region`.
+
+## 9. Безопасность: короткий чек-лист
 
 - [ ] Только HTTPS (`APP_URL=https://…`), Caddy перед приложением на той же машине.
 - [ ] Порт 3000 закрыт файрволом.
 - [ ] Длинный случайный `ADMIN_PASSWORD` и `JWT_SECRET`, `.env` не попадает в git (он в `.gitignore`).
 - [ ] Адрес heartbeat — это секрет: кто знает токен, может «отмечать» задачу. Не публикуйте его.
+- [ ] Токен агента тоже секрет: с ним можно присылать результаты от имени региона. Если он утёк, удалите агента и создайте нового.
+- [ ] `METRICS_TOKEN` задан только если Prometheus действительно нужен.
 - [ ] Выйти со всех устройств: смените `JWT_SECRET` и перезапустите сервис.
 - [ ] Резервная копия: остановите сервис и скопируйте `apps/api/.data/pglite` (или делайте `pg_dump`, если используете Postgres).
 
-## 8. Обновление
+## 10. Обновление
 
 ```bash
 cd /opt/vigil
@@ -259,4 +374,12 @@ npm run build
 sudo systemctl restart vigil
 ```
 
-Миграции базы применяются автоматически при запуске.
+С Docker Compose:
+
+```bash
+cd /opt/vigil
+git pull
+docker compose up -d --build
+```
+
+Миграции базы применяются автоматически при запуске. Агенты в регионах обновляются той же командой `curl`, что и при установке, и `sudo systemctl restart vigil-probe`.
