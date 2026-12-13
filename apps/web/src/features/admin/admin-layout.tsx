@@ -5,6 +5,8 @@ import { LiveIndicator } from '../../components/live-indicator';
 import { Logo } from '../../components/logo';
 import { ThemeToggle } from '../../components/theme-toggle';
 import { Button } from '../../components/ui/button';
+import { Card } from '../../components/ui/card';
+import { LoadError } from '../../components/ui/load-error';
 import { cn } from '../../lib/cn';
 import { sessionQuery, useLogout } from '../auth/auth.api';
 import { overviewQuery } from '../monitors/monitors.api';
@@ -16,6 +18,16 @@ export function AdminLayout() {
   const location = useLocation();
 
   if (session.isPending) return <FullPageSpinner />;
+  // unknown is not the same as logged out
+  if (session.data === undefined) {
+    return (
+      <div className="grid min-h-dvh place-items-center px-4">
+        <Card className="w-full max-w-md">
+          <LoadError title="Не удалось открыть панель" query={session} />
+        </Card>
+      </div>
+    );
+  }
   if (!session.data) {
     return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
   }

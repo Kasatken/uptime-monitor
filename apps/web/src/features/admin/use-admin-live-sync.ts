@@ -48,11 +48,8 @@ export function useAdminLiveSync() {
       checks ? [check, ...checks].slice(0, RECENT_CHECKS) : checks,
     );
 
-    queryClient.setQueriesData<CheckPointDto[]>(
-      { queryKey: ['monitors', monitor.id, 'response-times'] },
-      (points) => (points ? [...points, toPoint(check)] : points),
-    );
-
+    // medians and percentiles can't be updated from a single check
+    void queryClient.invalidateQueries({ queryKey: monitorKeys.responseTimes(monitor.id) });
     void queryClient.invalidateQueries({ queryKey: monitorKeys.stats(monitor.id) });
   });
 

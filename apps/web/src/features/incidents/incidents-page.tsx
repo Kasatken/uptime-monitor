@@ -4,7 +4,8 @@ import { CircleCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ArrowBadge } from '../../components/ui/button';
-import { Skeleton } from '../../components/ui/card';
+import { Card, Skeleton } from '../../components/ui/card';
+import { LoadError } from '../../components/ui/load-error';
 import { Segmented } from '../../components/ui/segmented';
 import { cn } from '../../lib/cn';
 import { formatDateTime, timeAgo, useNow } from '../../lib/time';
@@ -13,7 +14,8 @@ import { type IncidentFilter, incidentsQuery } from './incidents.api';
 export function IncidentsPage() {
   const now = useNow();
   const [filter, setFilter] = useState<IncidentFilter>('all');
-  const { data: incidents, isPending } = useQuery(incidentsQuery(filter));
+  const query = useQuery(incidentsQuery(filter));
+  const incidents = query.data;
 
   return (
     <div className="space-y-8">
@@ -36,13 +38,17 @@ export function IncidentsPage() {
         />
       </div>
 
-      {isPending ? (
+      {query.isPending ? (
         <div className="grid gap-4 md:grid-cols-2">
           {[0, 1, 2, 3].map((i) => (
             <Skeleton key={i} className="h-40 rounded-card" />
           ))}
         </div>
-      ) : incidents?.length === 0 ? (
+      ) : !incidents ? (
+        <Card>
+          <LoadError title="Не удалось загрузить инциденты" query={query} className="py-16" />
+        </Card>
+      ) : incidents.length === 0 ? (
         <div className="flex flex-col items-center gap-3 rounded-card bg-lime px-6 py-16 text-center text-on-color">
           <span className="grid size-14 place-items-center rounded-full bg-white/55">
             <CircleCheck className="size-7" aria-hidden />
@@ -54,7 +60,7 @@ export function IncidentsPage() {
         </div>
       ) : (
         <ol className="grid gap-4 md:grid-cols-2">
-          {incidents?.map((incident) => {
+          {incidents.map((incident) => {
             const ongoing = incident.resolvedAt === null;
             const end = incident.resolvedAt ? new Date(incident.resolvedAt).getTime() : now;
             return (

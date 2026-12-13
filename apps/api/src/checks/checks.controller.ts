@@ -11,12 +11,13 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import type { CheckDto, CheckPointDto } from '@vigil/shared';
+import type { CheckDto, ResponseBucketDto } from '@vigil/shared';
 import { hoursAgo } from '../common/time.js';
 import { MonitorsRepository } from '../monitors/monitors.repository.js';
 import { toCheckDto } from './check.mapper.js';
 import { CheckRunner } from './check-runner.service.js';
 import { ChecksRepository } from './checks.repository.js';
+import { bucketSecondsFor } from './response-buckets.js';
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -41,8 +42,9 @@ export class ChecksController {
   responseTimes(
     @Param('id', ParseUUIDPipe) id: string,
     @Query('hours', new DefaultValuePipe(24), ParseIntPipe) hours: number,
-  ): Promise<CheckPointDto[]> {
-    return this.checks.pointsSince(id, hoursAgo(clamp(hours, 1, 24 * 7)));
+  ): Promise<ResponseBucketDto[]> {
+    const period = clamp(hours, 1, 24 * 7);
+    return this.checks.responseBuckets(id, hoursAgo(period), bucketSecondsFor(period));
   }
 
   @Post('check')

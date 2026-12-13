@@ -37,8 +37,12 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => api('/auth/logout', { method: 'POST' }),
     onSuccess: () => {
-      queryClient.clear();
+      // Not clear(): it would also drop the session query AdminLayout is subscribed to,
+      // and the layout would never find out that it has to redirect
       queryClient.setQueryData(sessionQuery.queryKey, false);
+      queryClient.removeQueries({
+        predicate: ({ queryKey }) => queryKey[0] !== sessionQuery.queryKey[0],
+      });
       live.reconnect();
     },
   });

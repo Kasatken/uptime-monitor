@@ -1,11 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import type { CreatedProbeDto } from '@vigil/shared';
+import type { CreatedProbeDto, ProbeDto } from '@vigil/shared';
 import { Check, Copy, RadioTower, Trash2 } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '../../components/ui/button';
 import { Card, CardHeader, Skeleton } from '../../components/ui/card';
+import { Dialog } from '../../components/ui/dialog';
 import { Field, Input } from '../../components/ui/field';
+import { LoadError } from '../../components/ui/load-error';
 import { ApiError } from '../../lib/api-client';
 import { cn } from '../../lib/cn';
 import { timeAgo, useNow } from '../../lib/time';
@@ -15,8 +17,9 @@ const ONLINE_WINDOW_MS = 3 * 60_000;
 
 export function ProbesPage() {
   const now = useNow();
-  const { data: probes, isPending } = useQuery(probesQuery);
-  const remove = useDeleteProbe();
+  const query = useQuery(probesQuery);
+  const probes = query.data;
+  const [deleting, setDeleting] = useState<ProbeDto | null>(null);
   const [created, setCreated] = useState<CreatedProbeDto | null>(null);
 
   return (
@@ -40,17 +43,19 @@ export function ProbesPage() {
         ) : (
           <Card className="pb-2">
             <CardHeader title="Точки проверки" />
-            {isPending ? (
+            {query.isPending ? (
               <div className="space-y-2 p-5">
                 <Skeleton className="h-14" />
               </div>
-            ) : probes?.length === 0 ? (
+            ) : !probes ? (
+              <LoadError title="Не удалось загрузить точки" query={query} />
+            ) : probes.length === 0 ? (
               <p className="px-6 py-10 text-center text-fg-muted">
                 Пока ни одной. Добавьте первую слева.
               </p>
             ) : (
               <ul className="mt-3 space-y-1 px-3 pb-3">
-                {probes?.map((probe) => {
+                {probes.map((probe) => {
                   const online =
                     probe.lastSeenAt &&
                     now - new Date(probe.lastSeenAt).getTime() < ONLINE_WINDOW_MS;
@@ -83,11 +88,7 @@ export function ProbesPage() {
                         variant="ghost"
                         size="iconSm"
                         aria-label={`Удалить «${probe.name}»`}
-                        onClick={() =>
-                          remove.mutate(probe.id, {
-                            onSuccess: () => toast.success(`«${probe.name}» удалена`),
-                          })
-                        }
+                        onClick={() => setDeleting(probe)}
                       >
                         <Trash2 />
                       </Button>
@@ -99,7 +100,39 @@ export function ProbesPage() {
           </Card>
         )}
       </div>
+      <DeleteProbeDialog probe={deleting} onClose={() => setDeleting(null)} />
     </div>
+  );
+}
+
+function DeleteProbeDialog({ probe, onClose }: { probe: ProbeDto | null; onClose: () => void }) {
+  const remove = useDeleteProbe();
+
+  const confirm = () => {
+    if (!probe) return;
+    remove.mutate(probe.id, {
+      onSuccess: () => {
+        toast.success(`«${probe.name}» удалена`);
+        onClose();
+      },
+      onError: (error) => toast.error(error.message),
+    });
+  };
+
+  return (
+    <Dialog
+      open={probe !== null}
+      onClose={onClose}
+      title={`Удалить «${probe?.name}»?`}
+      description="Проверки из этого региона прекратятся, а токен перестанет работать. Вернуть его нельзя: понадобится новая точка и перенастройка агента на сервере."
+    >
+      <div className="flex justify-end gap-2 px-6 pt-2 pb-6">
+        <Button onClick={onClose}>Отмена</Button>
+        <Button variant="danger" loading={remove.isPending} onClick={confirm}>
+          Удалить
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

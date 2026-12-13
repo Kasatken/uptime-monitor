@@ -16,6 +16,16 @@ export interface CheckDto {
 
 export type CheckPointDto = Pick<CheckDto, 'status' | 'responseMs' | 'checkedAt'>;
 
+/** Checks of a short time span rolled into one chart point. `from` and `to` are its first and last check. */
+export interface ResponseBucketDto {
+  from: string;
+  to: string;
+  medianMs: number | null;
+  p95Ms: number | null;
+  checks: number;
+  failed: number;
+}
+
 export type MonitorSummaryDto = MonitorDto & {
   uptime24h: number | null;
   recentChecks: CheckPointDto[];

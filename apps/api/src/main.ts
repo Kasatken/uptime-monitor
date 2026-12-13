@@ -6,6 +6,7 @@ import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { WsAdapter } from '@nestjs/platform-ws';
+import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import type { NextFunction, Request, Response } from 'express';
 import helmet from 'helmet';
@@ -32,6 +33,7 @@ async function bootstrap() {
       },
     }),
   );
+  app.use(compression());
   app.use(cookieParser());
   app.useWebSocketAdapter(new WsAdapter(app));
   // correct client IPs for the login rate limiter behind a reverse proxy

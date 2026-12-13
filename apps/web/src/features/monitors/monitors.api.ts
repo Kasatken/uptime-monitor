@@ -1,11 +1,11 @@
 import { type QueryClient, queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
   CheckDto,
-  CheckPointDto,
   CreateMonitorInput,
   MonitorDto,
   MonitorStatsDto,
   MonitorSummaryDto,
+  ResponseBucketDto,
   UpdateMonitorInput,
 } from '@vigil/shared';
 import { api } from '../../lib/api-client';
@@ -14,7 +14,7 @@ export const monitorKeys = {
   overview: ['monitors', 'overview'] as const,
   detail: (id: string) => ['monitors', id] as const,
   checks: (id: string) => ['monitors', id, 'checks'] as const,
-  responseTimes: (id: string, hours: number) => ['monitors', id, 'response-times', hours] as const,
+  responseTimes: (id: string) => ['monitors', id, 'response-times'] as const,
   stats: (id: string) => ['monitors', id, 'stats'] as const,
 };
 
@@ -40,8 +40,8 @@ export const checksQuery = (id: string) =>
 
 export const responseTimesQuery = (id: string, hours: number) =>
   queryOptions({
-    queryKey: monitorKeys.responseTimes(id, hours),
-    queryFn: () => api<CheckPointDto[]>(`/monitors/${id}/response-times?hours=${hours}`),
+    queryKey: [...monitorKeys.responseTimes(id), hours] as const,
+    queryFn: () => api<ResponseBucketDto[]>(`/monitors/${id}/response-times?hours=${hours}`),
   });
 
 export const statsQuery = (id: string) =>

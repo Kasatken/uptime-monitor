@@ -1,6 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import type { CheckPointDto } from '@vigil/shared';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, ne, sql } from 'drizzle-orm';
+import type { CheckPointDto, ResponseBucketDto } from '@vigil/shared';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lt,
+  max,
+  min,
+  ne,
+  sql,
+} from 'drizzle-orm';
 import { utcDay } from '../common/time.js';
 import { type Database, InjectDatabase } from '../database/database.js';
 import { type CheckRecord, checks, monitorDailyStats, monitors } from '../database/schema.js';
@@ -63,13 +77,38 @@ export class ChecksRepository {
       .limit(limit);
   }
 
-  async pointsSince(monitorId: string, since: Date): Promise<CheckPointDto[]> {
+  // A week of 30-second checks is 20 000 rows: too heavy to send and unreadable on a chart.
+  async responseBuckets(
+    monitorId: string,
+    since: Date,
+    bucketSeconds: number,
+  ): Promise<ResponseBucketDto[]> {
+    // inlined, not a parameter: Postgres must see the same expression in SELECT and GROUP BY
+    const bucket = sql`floor(extract(epoch from ${checks.checkedAt}) / ${sql.raw(String(bucketSeconds))})`;
+    const percentile = (fraction: number) =>
+      sql<number | null>`round(percentile_cont(${sql.raw(String(fraction))})
+        within group (order by ${checks.responseMs})
+        filter (where ${checks.status} <> 'down'))`.mapWith(Number);
+
     const rows = await this.db
-      .select({ status: checks.status, responseMs: checks.responseMs, checkedAt: checks.checkedAt })
+      .select({
+        from: min(checks.checkedAt),
+        to: max(checks.checkedAt),
+        medianMs: percentile(0.5),
+        p95Ms: percentile(0.95),
+        checks: count(),
+        failed: sql<number>`count(*) filter (where ${checks.status} = 'down')`.mapWith(Number),
+      })
       .from(checks)
       .where(and(eq(checks.monitorId, monitorId), gte(checks.checkedAt, since)))
-      .orderBy(asc(checks.checkedAt));
-    return rows.map((row) => ({ ...row, checkedAt: row.checkedAt.toISOString() }));
+      .groupBy(bucket)
+      .orderBy(bucket);
+
+    return rows.map((row) => ({
+      ...row,
+      from: (row.from as Date).toISOString(),
+      to: (row.to as Date).toISOString(),
+    }));
   }
 
   // LATERAL uses the (monitor_id, checked_at desc) index per monitor instead of ranking every row.

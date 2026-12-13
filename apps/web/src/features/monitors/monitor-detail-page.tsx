@@ -21,8 +21,9 @@ import { STATUS_META, StatusChip, StatusDot } from '../../components/status';
 import { Button } from '../../components/ui/button';
 import { Card, CardHeader, Chip, Skeleton } from '../../components/ui/card';
 import { Dialog } from '../../components/ui/dialog';
+import { LoadError } from '../../components/ui/load-error';
 import { Segmented } from '../../components/ui/segmented';
-import { isUnauthorized } from '../../lib/api-client';
+import { isNotFound } from '../../lib/api-client';
 import { cn } from '../../lib/cn';
 import { formatMs, formatUptime } from '../../lib/format';
 import { formatDateTime, formatTime, timeAgo, useNow } from '../../lib/time';
@@ -55,11 +56,18 @@ const RANGES = [
 
 export function MonitorDetailPage() {
   const { id = '' } = useParams();
-  const { data: monitor, isPending, error } = useQuery(monitorQuery(id));
+  const query = useQuery(monitorQuery(id));
+  const monitor = query.data;
 
-  if (isPending) return <DetailSkeleton />;
+  if (query.isPending) return <DetailSkeleton />;
   if (!monitor) {
-    if (isUnauthorized(error)) return null;
+    if (!isNotFound(query.error)) {
+      return (
+        <Card>
+          <LoadError title="Не удалось загрузить монитор" query={query} className="py-16" />
+        </Card>
+      );
+    }
     return (
       <div className="py-20 text-center">
         <p className="text-lg font-bold">Такого монитора больше нет</p>
@@ -160,8 +168,10 @@ function MonitorDetail({ monitor }: { monitor: MonitorDto }) {
               <UptimeBars days={stats.data.days} label="Аптайм по дням за последние 90 дней" />
               <UptimeBarsLegend days={stats.data.days.length} />
             </>
-          ) : (
+          ) : stats.isPending ? (
             <Skeleton className="h-10 rounded-full" />
+          ) : (
+            <LoadError title="Не удалось загрузить статистику" query={stats} className="py-2" />
           )}
         </div>
       </Card>
@@ -432,7 +442,7 @@ function SslTile({ monitor, now }: { monitor: MonitorDto; now: number }) {
 
 function ResponseTimeCard({ monitorId }: { monitorId: string }) {
   const [hours, setHours] = useState(24);
-  const { data: points, isPending } = useQuery(responseTimesQuery(monitorId, hours));
+  const query = useQuery(responseTimesQuery(monitorId, hours));
 
   return (
     <section className="rounded-card bg-night p-5 text-white sm:p-6">
@@ -440,7 +450,7 @@ function ResponseTimeCard({ monitorId }: { monitorId: string }) {
         <div>
           <h2 className="text-lg font-bold">Время ответа</h2>
           <p className="text-sm text-white/50">
-            До первого байта. Красные точки — неудачные проверки.
+            Линия — медиана, полоса над ней — p95. Красным отмечены сбои.
           </p>
         </div>
         <Segmented
@@ -452,32 +462,37 @@ function ResponseTimeCard({ monitorId }: { monitorId: string }) {
           options={RANGES}
         />
       </header>
-      {isPending ? (
+      {query.isPending ? (
         <div className="h-[220px] animate-pulse rounded-2xl bg-white/5" />
+      ) : query.data ? (
+        <ResponseChart buckets={query.data} />
       ) : (
-        <ResponseChart points={points ?? []} />
+        <LoadError title="Не удалось загрузить график" query={query} />
       )}
     </section>
   );
 }
 
 function RecentChecks({ monitorId }: { monitorId: string }) {
-  const { data: checks, isPending } = useQuery(checksQuery(monitorId));
+  const query = useQuery(checksQuery(monitorId));
+  const checks = query.data;
 
   return (
     <Card className="min-w-0 pb-2">
       <CardHeader title="Последние проверки" description="Обновляются сами" />
-      {isPending ? (
+      {query.isPending ? (
         <div className="space-y-2 p-5">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-10" />
           ))}
         </div>
-      ) : checks?.length === 0 ? (
+      ) : !checks ? (
+        <LoadError title="Не удалось загрузить проверки" query={query} />
+      ) : checks.length === 0 ? (
         <p className="px-6 py-10 text-center text-fg-muted">Проверок ещё не было.</p>
       ) : (
         <ol className="mt-3 max-h-[26rem] space-y-1 overflow-auto px-3 pb-3">
-          {checks?.map((check) => (
+          {checks.map((check) => (
             <li
               key={check.id}
               className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-2xl px-3 py-2.5 hover:bg-surface-muted"
@@ -507,12 +522,19 @@ function RecentChecks({ monitorId }: { monitorId: string }) {
 
 function MonitorIncidents({ monitorId }: { monitorId: string }) {
   const now = useNow();
-  const { data: incidents } = useQuery(monitorIncidentsQuery(monitorId));
+  const query = useQuery(monitorIncidentsQuery(monitorId));
+  const incidents = query.data;
 
   return (
     <Card className="min-w-0 pb-2">
       <CardHeader title="Инциденты" />
-      {!incidents || incidents.length === 0 ? (
+      {query.isPending ? (
+        <div className="p-5">
+          <Skeleton className="h-16" />
+        </div>
+      ) : !incidents ? (
+        <LoadError title="Не удалось загрузить инциденты" query={query} />
+      ) : incidents.length === 0 ? (
         <p className="px-6 py-10 text-center text-fg-muted">Сбоев не было. Так держать.</p>
       ) : (
         <ol className="mt-3 max-h-[26rem] space-y-2 overflow-auto px-3 pb-3">

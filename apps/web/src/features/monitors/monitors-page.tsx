@@ -20,8 +20,9 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Sparkline } from '../../components/charts/sparkline';
 import { needsAttention, STATUS_META, STATUS_PRIORITY, StatusChip } from '../../components/status';
 import { ArrowBadge, Button } from '../../components/ui/button';
-import { Chip, Skeleton } from '../../components/ui/card';
+import { Card, Chip, Skeleton } from '../../components/ui/card';
 import { inputClass } from '../../components/ui/field';
+import { LoadError } from '../../components/ui/load-error';
 import { Segmented } from '../../components/ui/segmented';
 import { cn } from '../../lib/cn';
 import { formatUptime, greeting, plural } from '../../lib/format';
@@ -55,7 +56,8 @@ const isMonitorType = (value: string | null): value is MonitorType =>
   MONITOR_TYPES.includes(value as MonitorType);
 
 export function MonitorsPage() {
-  const { data: monitors, isPending } = useQuery(overviewQuery);
+  const overview = useQuery(overviewQuery);
+  const monitors = overview.data;
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [filter, setFilter] = useState<Filter>('all');
@@ -118,9 +120,17 @@ export function MonitorsPage() {
     />
   );
 
-  if (isPending) return <MonitorsSkeleton />;
+  if (overview.isPending) return <MonitorsSkeleton />;
 
-  if (monitors?.length === 0) {
+  if (!monitors) {
+    return (
+      <Card>
+        <LoadError title="Не удалось загрузить мониторы" query={overview} className="py-16" />
+      </Card>
+    );
+  }
+
+  if (monitors.length === 0) {
     return (
       <>
         <EmptyState onCreate={openSheet} />
