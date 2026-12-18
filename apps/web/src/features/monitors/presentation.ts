@@ -96,6 +96,9 @@ export function primaryFigure(
   }
 }
 
+/** Shared by a dashboard card and the monitor page header, so one morphs into the other. */
+export const monitorTransitionName = (id: string) => `monitor-${id}`;
+
 /** Types that have a response time, a sparkline and can be checked from other regions. */
 export const isNetworkCheck = (type: MonitorType) =>
   type === 'http' || type === 'tcp' || type === 'dns';

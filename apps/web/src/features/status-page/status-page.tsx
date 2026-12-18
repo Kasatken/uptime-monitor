@@ -113,7 +113,7 @@ function OverallHero({
         <span className="grid size-14 place-items-center rounded-full bg-white/55">
           <status.Icon className="size-7" aria-hidden />
         </span>
-        <span className="text-right text-sm font-medium opacity-70">
+        <span className="text-right text-sm font-medium opacity-80">
           {lastCheck ? `Обновлено ${timeAgo(lastCheck, now)}` : 'Ждём первые проверки'}
         </span>
       </div>
@@ -189,7 +189,7 @@ function IncidentHistory({ incidents }: { incidents: PublicIncidentDto[] }) {
               >
                 <div className="min-w-0">
                   <p className="font-bold">Сбой: {incident.monitorName}</p>
-                  <p className={cn('mt-1 text-sm', ongoing ? 'opacity-75' : 'text-fg-muted')}>
+                  <p className={cn('mt-1 text-sm', ongoing ? 'opacity-80' : 'text-fg-muted')}>
                     {ongoing ? `Продолжается ${duration}` : `Устранён · длился ${duration}`}
                   </p>
                 </div>
@@ -197,7 +197,7 @@ function IncidentHistory({ incidents }: { incidents: PublicIncidentDto[] }) {
                   dateTime={incident.startedAt}
                   className={cn(
                     'shrink-0 text-xs tabular',
-                    ongoing ? 'opacity-75' : 'text-fg-subtle',
+                    ongoing ? 'opacity-80' : 'text-fg-subtle',
                   )}
                 >
                   {formatDateTime(incident.startedAt)}

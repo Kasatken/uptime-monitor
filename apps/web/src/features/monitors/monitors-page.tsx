@@ -15,7 +15,7 @@ import {
   Plus,
   Search,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, ViewTransition } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Sparkline } from '../../components/charts/sparkline';
 import { needsAttention, STATUS_META, STATUS_PRIORITY, StatusChip } from '../../components/status';
@@ -32,7 +32,14 @@ import { SilenceDialog } from '../silences/silence-dialog';
 import { silenceFor, silencesQuery } from '../silences/silences.api';
 import { MonitorSheet } from './monitor-sheet';
 import { overviewQuery } from './monitors.api';
-import { describeTarget, isNetworkCheck, primaryFigure, TYPE_META } from './presentation';
+import {
+  describeTarget,
+  isNetworkCheck,
+  monitorTransitionName,
+  primaryFigure,
+  TYPE_META,
+} from './presentation';
+import { useAnimatedOrder } from './use-animated-order';
 
 type Filter = 'all' | 'problems' | 'up' | 'paused';
 
@@ -110,6 +117,8 @@ export function MonitorsPage() {
       )
       .sort((a, b) => sortWeight(a) - sortWeight(b) || a.name.localeCompare(b.name));
   }, [monitors, filter, search]);
+  const listRef = useRef<HTMLUListElement>(null);
+  const ordered = useAnimatedOrder(visible, listRef);
 
   const sheet = (
     <MonitorSheet
@@ -218,13 +227,19 @@ export function MonitorsPage() {
           Под этот фильтр ничего не подходит.
         </p>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {visible.map((monitor) => (
-            <MonitorCard
+        <ul ref={listRef} className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {ordered.map((monitor) => (
+            <ViewTransition
               key={monitor.id}
-              monitor={monitor}
-              silenced={silenceFor(silences, monitor.id)?.monitorId === monitor.id}
-            />
+              name={monitorTransitionName(monitor.id)}
+              enter="none"
+              exit="none"
+            >
+              <MonitorCard
+                monitor={monitor}
+                silenced={silenceFor(silences, monitor.id)?.monitorId === monitor.id}
+              />
+            </ViewTransition>
           ))}
         </ul>
       )}
@@ -260,7 +275,7 @@ function StatTile({
       <p className="mt-6 font-display text-3xl font-semibold tracking-tight tabular sm:text-4xl">
         {value}
       </p>
-      <p className={cn('mt-1 text-sm font-medium', fill ? 'opacity-70' : 'text-fg-muted')}>
+      <p className={cn('mt-1 text-sm font-medium', fill ? 'opacity-80' : 'text-fg-muted')}>
         {label}
       </p>
     </div>
@@ -276,11 +291,11 @@ function MonitorCard({ monitor, silenced }: { monitor: MonitorSummaryDto; silenc
   const blocked = monitor.regions.filter((region) => region.confirmedDown);
 
   return (
-    <li>
+    <li data-id={monitor.id} className="relative">
       <Link
         to={`/admin/monitors/${monitor.id}`}
         className={cn(
-          'group flex h-full flex-col gap-5 rounded-card p-5 transition hover:-translate-y-0.5',
+          'group flex h-full flex-col gap-5 rounded-card p-5 transition duration-300 hover:-translate-y-0.5',
           loud ? STATUS_META[monitor.status].fill : 'bg-surface shadow-card hover:shadow-lg',
           paused && 'opacity-70',
         )}
@@ -319,7 +334,7 @@ function MonitorCard({ monitor, silenced }: { monitor: MonitorSummaryDto; silenc
             <p className="font-display text-3xl font-semibold tracking-tight tabular">
               {figure.value}
             </p>
-            <p className={cn('text-xs', loud ? 'opacity-70' : 'text-fg-muted')}>{figure.caption}</p>
+            <p className={cn('text-xs', loud ? 'opacity-80' : 'text-fg-muted')}>{figure.caption}</p>
           </div>
           {network && (
             <div className="max-[380px]:hidden">
@@ -329,7 +344,7 @@ function MonitorCard({ monitor, silenced }: { monitor: MonitorSummaryDto; silenc
           <ArrowBadge onColor={loud} />
         </div>
 
-        <p className={cn('text-[13px]', loud ? 'opacity-70' : 'text-fg-muted')}>
+        <p className={cn('text-[13px]', loud ? 'opacity-80' : 'text-fg-muted')}>
           {paused
             ? 'Проверки приостановлены'
             : `Каждые ${formatInterval(monitor.intervalSeconds)} · ${timeAgo(monitor.lastCheckedAt, now)}`}
@@ -370,7 +385,7 @@ function EmptyState({ onCreate }: { onCreate: (type: MonitorType) => void }) {
                 <meta.Icon className="size-6" aria-hidden />
               </span>
               <span className="mt-6 text-xl font-bold">{meta.label}</span>
-              <span className="mt-1.5 text-sm leading-snug opacity-75">{meta.description}</span>
+              <span className="mt-1.5 text-sm leading-snug opacity-80">{meta.description}</span>
               <ArrowBadge onColor className="mt-auto self-end" />
             </button>
           );

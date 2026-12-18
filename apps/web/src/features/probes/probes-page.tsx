@@ -107,12 +107,15 @@ export function ProbesPage() {
 
 function DeleteProbeDialog({ probe, onClose }: { probe: ProbeDto | null; onClose: () => void }) {
   const remove = useDeleteProbe();
+  // keeps the name on screen while the dialog fades out
+  const [shown, setShown] = useState(probe);
+  if (probe && probe !== shown) setShown(probe);
 
   const confirm = () => {
-    if (!probe) return;
-    remove.mutate(probe.id, {
+    if (!shown) return;
+    remove.mutate(shown.id, {
       onSuccess: () => {
-        toast.success(`«${probe.name}» удалена`);
+        toast.success(`«${shown.name}» удалена`);
         onClose();
       },
       onError: (error) => toast.error(error.message),
@@ -123,7 +126,7 @@ function DeleteProbeDialog({ probe, onClose }: { probe: ProbeDto | null; onClose
     <Dialog
       open={probe !== null}
       onClose={onClose}
-      title={`Удалить «${probe?.name}»?`}
+      title={`Удалить «${shown?.name}»?`}
       description="Проверки из этого региона прекратятся, а токен перестанет работать. Вернуть его нельзя: понадобится новая точка и перенастройка агента на сервере."
     >
       <div className="flex justify-end gap-2 px-6 pt-2 pb-6">

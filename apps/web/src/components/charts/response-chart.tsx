@@ -175,7 +175,7 @@ export function ResponseChart({ buckets }: { buckets: ResponseBucketDto[] }) {
             ))}
 
             {chart.failures.map((run) => (
-              <g key={run.x} fill="#f06446">
+              <g key={run.x} fill="#f37052">
                 <rect
                   x={run.x}
                   y={PAD.top}

@@ -13,7 +13,7 @@
   --line-strong: #cfc8ba;
   --fg: #161616;
   --fg-muted: #6b665c;
-  --fg-subtle: #9a948a;
+  --fg-subtle: #7a746a;
   --ink: #161616;
   --ink-fg: #ffffff;
 
@@ -34,7 +34,7 @@
   --line-strong: #3a3a3f;
   --fg: #f3f1ec;
   --fg-muted: #a6a29a;
-  --fg-subtle: #75716a;
+  --fg-subtle: #8a867e;
   --ink: #f3f1ec;
   --ink-fg: #121212;
 
@@ -72,7 +72,7 @@
   /* Same in both themes: colored cards always carry dark text */
   --color-lime: #cbef5b;
   --color-sun: #f7c948;
-  --color-tomato: #f06446;
+  --color-tomato: #f37052;
   --color-lavender: #b0abf5;
   --color-mint: #a3e4d2;
   --color-pink: #f6bad4;
@@ -124,15 +124,43 @@
   animation: ping-soft 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
 }
 
-@keyframes sheet-in {
-  from {
-    transform: translateX(32px);
-    opacity: 0;
-  }
+/* <dialog> animates both ways: @starting-style is the state it opens from, and
+   allow-discrete keeps it on screen (in the top layer) until the closing transition ends. */
+dialog,
+dialog::backdrop {
+  transition-property: opacity, translate, scale, overlay, display;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-behavior: allow-discrete;
+  opacity: 0;
 }
 
-dialog[open].sheet {
-  animation: sheet-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+dialog.sheet {
+  translate: 32px 0;
+}
+
+dialog.modal {
+  scale: 0.96;
+}
+
+dialog[open],
+dialog[open]::backdrop {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+}
+
+@starting-style {
+  dialog[open],
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+  dialog.sheet[open] {
+    translate: 32px 0;
+  }
+  dialog.modal[open] {
+    scale: 0.96;
+  }
 }
 
 dialog::backdrop {
@@ -140,11 +168,20 @@ dialog::backdrop {
   backdrop-filter: blur(3px);
 }
 
+/* Cards sliding to a new place and a card growing into the monitor page header */
+::view-transition-group(*) {
+  animation-duration: 350ms;
+  animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
 /* biome-ignore-start lint/complexity/noImportantStyles: a user's reduced-motion preference must beat every component style */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

@@ -56,7 +56,7 @@ export function IncidentsPage() {
           <p className="font-display text-2xl font-semibold">
             {filter === 'open' ? 'Сейчас всё работает' : 'Сбоев ещё не было'}
           </p>
-          <p className="text-sm opacity-70">Когда монитор упадёт, инцидент появится здесь сам.</p>
+          <p className="text-sm opacity-80">Когда монитор упадёт, инцидент появится здесь сам.</p>
         </div>
       ) : (
         <ol className="grid gap-4 md:grid-cols-2">
@@ -99,7 +99,7 @@ export function IncidentsPage() {
                         {formatDuration(end - new Date(incident.startedAt).getTime())}
                       </p>
                       <p
-                        className={cn('text-xs', ongoing ? 'opacity-70' : 'text-fg-muted')}
+                        className={cn('text-xs', ongoing ? 'opacity-80' : 'text-fg-muted')}
                         title={formatDateTime(incident.startedAt)}
                       >
                         начался {timeAgo(incident.startedAt, now)}

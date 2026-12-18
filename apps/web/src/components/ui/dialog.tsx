@@ -1,7 +1,10 @@
 import { X } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import { Button } from './button';
+
+// In case the closing transition never runs (an old browser): don't keep the content forever
+const UNMOUNT_FALLBACK_MS = 500;
 
 interface DialogProps {
   open: boolean;
@@ -22,6 +25,24 @@ export function Dialog({
 }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  // The content stays mounted while the dialog fades out, then unmounts so forms start fresh
+  const [mounted, setMounted] = useState(open);
+  if (open && !mounted) setMounted(true);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (open || !dialog) return;
+    const unmount = () => setMounted(false);
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target === dialog && event.propertyName === 'opacity') unmount();
+    };
+    dialog.addEventListener('transitionend', onTransitionEnd);
+    const timer = setTimeout(unmount, UNMOUNT_FALLBACK_MS);
+    return () => {
+      dialog.removeEventListener('transitionend', onTransitionEnd);
+      clearTimeout(timer);
+    };
+  }, [open]);
 
   useEffect(() => {
     const dialog = ref.current;
@@ -42,10 +63,10 @@ export function Dialog({
         'bg-transparent p-0 text-fg backdrop:bg-transparent',
         variant === 'sheet'
           ? 'sheet ml-auto h-dvh max-h-dvh w-full max-w-xl p-0 sm:p-3'
-          : 'm-auto w-[calc(100%-2rem)] max-w-md',
+          : 'modal m-auto w-[calc(100%-2rem)] max-w-md',
       )}
     >
-      {open && (
+      {mounted && (
         <div
           className={cn(
             'flex flex-col bg-surface shadow-2xl',

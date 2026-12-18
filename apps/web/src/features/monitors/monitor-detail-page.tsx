@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatDuration, formatInterval, type MonitorDto } from '@vigil/shared';
 import {
   ArrowLeft,
@@ -12,7 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useState, ViewTransition } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ResponseChart } from '../../components/charts/response-chart';
@@ -40,13 +40,20 @@ import { MonitorSheet } from './monitor-sheet';
 import {
   checksQuery,
   monitorQuery,
+  overviewQuery,
   responseTimesQuery,
   statsQuery,
   useDeleteMonitor,
   useRunCheck,
   useTogglePause,
 } from './monitors.api';
-import { describeTarget, isNetworkCheck, primaryFigure, TYPE_META } from './presentation';
+import {
+  describeTarget,
+  isNetworkCheck,
+  monitorTransitionName,
+  primaryFigure,
+  TYPE_META,
+} from './presentation';
 
 const RANGES = [
   { value: 6, label: '6 ч' },
@@ -56,7 +63,14 @@ const RANGES = [
 
 export function MonitorDetailPage() {
   const { id = '' } = useParams();
-  const query = useQuery(monitorQuery(id));
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    ...monitorQuery(id),
+    // Coming from the dashboard the card already has everything the header needs:
+    // no skeleton, and the card has something to morph into
+    placeholderData: () =>
+      queryClient.getQueryData(overviewQuery.queryKey)?.find((item) => item.id === id),
+  });
   const monitor = query.data;
 
   if (query.isPending) return <DetailSkeleton />;
@@ -231,136 +245,148 @@ function Hero({
   const [silenceOpen, setSilenceOpen] = useState(false);
 
   return (
-    <section className={cn('flex flex-col gap-6 rounded-card p-6 sm:p-7', meta.fill)}>
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusChip status={monitor.status} onColor={onColor} />
-        <Chip className={onColor ? 'bg-white/35 text-on-color' : undefined}>
-          {TYPE_META[monitor.type].label}
-        </Chip>
-        <Chip className={onColor ? 'bg-white/35 text-on-color' : undefined}>
-          каждые {formatInterval(monitor.intervalSeconds)}
-        </Chip>
-        {silence && (
-          <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-night pr-1 pl-3 text-[13px] font-semibold text-white">
-            <BellOff className="size-3.5" aria-hidden />
-            {silence.monitorId ? 'Тишина' : 'Тишина для всех'} до{' '}
-            {formatTime(silence.endsAt).slice(0, 5)}
-            <button
-              type="button"
-              aria-label="Снова присылать уведомления"
-              onClick={() => endSilence.mutate(silence.id)}
-              className="grid size-6 place-items-center rounded-full hover:bg-white/15"
-            >
-              <X className="size-3.5" />
-            </button>
-          </span>
+    <ViewTransition name={monitorTransitionName(monitor.id)} enter="none" exit="none">
+      <section
+        className={cn(
+          'flex flex-col gap-6 rounded-card p-6 transition-colors duration-500 sm:p-7',
+          meta.fill,
         )}
-      </div>
-
-      <div className="min-w-0">
-        <h1 className="font-display text-3xl leading-tight font-semibold tracking-tight break-words sm:text-4xl">
-          {monitor.name}
-        </h1>
-        {monitor.type === 'http' ? (
-          <a
-            href={monitor.config.url}
-            target="_blank"
-            rel="noreferrer"
-            className="mt-2 inline-flex items-center gap-1.5 font-mono text-sm opacity-70 hover:opacity-100"
-          >
-            {describeTarget(monitor)} <ExternalLink className="size-3.5" />
-          </a>
-        ) : (
-          <p className="mt-2 font-mono text-sm opacity-70">{describeTarget(monitor)}</p>
-        )}
-      </div>
-
-      {problem && (
-        <p className="rounded-2xl bg-white/55 px-4 py-3 text-sm font-semibold">
-          {monitor.lastMessage}
-        </p>
-      )}
-
-      <div className="mt-auto flex flex-wrap items-end justify-between gap-6">
-        <div>
-          {monitor.type === 'heartbeat' ? (
-            <p className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">
-              {monitor.lastHeartbeatAt ? timeAgo(monitor.lastHeartbeatAt, now) : '—'}
-            </p>
-          ) : (
-            <p className="font-display text-5xl font-semibold tracking-tight tabular sm:text-6xl">
-              {figure.value}
-            </p>
+      >
+        <div className="flex flex-wrap items-center gap-2">
+          <StatusChip status={monitor.status} onColor={onColor} />
+          <Chip className={onColor ? 'bg-white/35 text-on-color' : undefined}>
+            {TYPE_META[monitor.type].label}
+          </Chip>
+          <Chip className={onColor ? 'bg-white/35 text-on-color' : undefined}>
+            каждые {formatInterval(monitor.intervalSeconds)}
+          </Chip>
+          {silence && (
+            <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-night pr-1 pl-3 text-[13px] font-semibold text-white">
+              <BellOff className="size-3.5" aria-hidden />
+              {silence.monitorId ? 'Тишина' : 'Тишина для всех'} до{' '}
+              {formatTime(silence.endsAt).slice(0, 5)}
+              <button
+                type="button"
+                aria-label="Снова присылать уведомления"
+                onClick={() => endSilence.mutate(silence.id)}
+                className="grid size-6 place-items-center rounded-full hover:bg-white/15"
+              >
+                <X className="size-3.5" />
+              </button>
+            </span>
           )}
-          <p className="mt-1 text-sm opacity-70">
-            {paused
-              ? 'Проверки на паузе'
-              : monitor.type === 'heartbeat'
-                ? 'последний сигнал'
-                : monitor.type === 'deadline'
-                  ? figure.caption
-                  : lastSeen}
-          </p>
         </div>
 
-        <div className="flex flex-wrap gap-2">
-          <Button variant="night" onClick={checkNow} loading={runCheck.isPending} disabled={paused}>
-            {!runCheck.isPending && <RefreshCw />} Проверить
-          </Button>
-          <Button
-            variant={onColor ? 'onColor' : 'secondary'}
-            size="icon"
-            aria-label={paused ? 'Возобновить' : 'Поставить на паузу'}
-            title={paused ? 'Возобновить' : 'Поставить на паузу'}
-            loading={togglePause.isPending}
-            onClick={() =>
-              togglePause.mutate(undefined, {
-                onSuccess: (m) =>
-                  toast.success(
-                    m.status === 'paused' ? 'Мониторинг на паузе' : 'Мониторинг возобновлён',
-                  ),
-              })
-            }
-          >
-            {!togglePause.isPending && (paused ? <Play /> : <Pause />)}
-          </Button>
-          <Button
-            variant={onColor ? 'onColor' : 'secondary'}
-            size="icon"
-            aria-label="Изменить"
-            title="Изменить"
-            onClick={onEdit}
-          >
-            <Pencil />
-          </Button>
-          {!silence && (
+        <div className="min-w-0">
+          <h1 className="font-display text-3xl leading-tight font-semibold tracking-tight break-words sm:text-4xl">
+            {monitor.name}
+          </h1>
+          {monitor.type === 'http' ? (
+            <a
+              href={monitor.config.url}
+              target="_blank"
+              rel="noreferrer"
+              className="mt-2 inline-flex items-center gap-1.5 font-mono text-sm opacity-80 hover:opacity-100"
+            >
+              {describeTarget(monitor)} <ExternalLink className="size-3.5" />
+            </a>
+          ) : (
+            <p className="mt-2 font-mono text-sm opacity-80">{describeTarget(monitor)}</p>
+          )}
+        </div>
+
+        {problem && (
+          <p className="rounded-2xl bg-white/55 px-4 py-3 text-sm font-semibold">
+            {monitor.lastMessage}
+          </p>
+        )}
+
+        <div className="mt-auto flex flex-wrap items-end justify-between gap-6">
+          <div>
+            {monitor.type === 'heartbeat' ? (
+              <p className="font-display text-4xl font-semibold tracking-tight sm:text-5xl">
+                {monitor.lastHeartbeatAt ? timeAgo(monitor.lastHeartbeatAt, now) : '—'}
+              </p>
+            ) : (
+              <p className="font-display text-5xl font-semibold tracking-tight tabular sm:text-6xl">
+                {figure.value}
+              </p>
+            )}
+            <p className="mt-1 text-sm opacity-80">
+              {paused
+                ? 'Проверки на паузе'
+                : monitor.type === 'heartbeat'
+                  ? 'последний сигнал'
+                  : monitor.type === 'deadline'
+                    ? figure.caption
+                    : lastSeen}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="night"
+              onClick={checkNow}
+              loading={runCheck.isPending}
+              disabled={paused}
+            >
+              {!runCheck.isPending && <RefreshCw />} Проверить
+            </Button>
             <Button
               variant={onColor ? 'onColor' : 'secondary'}
               size="icon"
-              aria-label="Тишина"
-              title="Не присылать уведомления"
-              onClick={() => setSilenceOpen(true)}
+              aria-label={paused ? 'Возобновить' : 'Поставить на паузу'}
+              title={paused ? 'Возобновить' : 'Поставить на паузу'}
+              loading={togglePause.isPending}
+              onClick={() =>
+                togglePause.mutate(undefined, {
+                  onSuccess: (m) =>
+                    toast.success(
+                      m.status === 'paused' ? 'Мониторинг на паузе' : 'Мониторинг возобновлён',
+                    ),
+                })
+              }
             >
-              <BellOff />
+              {!togglePause.isPending && (paused ? <Play /> : <Pause />)}
             </Button>
-          )}
-          <Button
-            variant={onColor ? 'onColor' : 'secondary'}
-            size="icon"
-            aria-label="Удалить"
-            title="Удалить"
-            onClick={onDelete}
-          >
-            <Trash2 />
-          </Button>
+            <Button
+              variant={onColor ? 'onColor' : 'secondary'}
+              size="icon"
+              aria-label="Изменить"
+              title="Изменить"
+              onClick={onEdit}
+            >
+              <Pencil />
+            </Button>
+            {!silence && (
+              <Button
+                variant={onColor ? 'onColor' : 'secondary'}
+                size="icon"
+                aria-label="Тишина"
+                title="Не присылать уведомления"
+                onClick={() => setSilenceOpen(true)}
+              >
+                <BellOff />
+              </Button>
+            )}
+            <Button
+              variant={onColor ? 'onColor' : 'secondary'}
+              size="icon"
+              aria-label="Удалить"
+              title="Удалить"
+              onClick={onDelete}
+            >
+              <Trash2 />
+            </Button>
+          </div>
         </div>
-      </div>
-      <SilenceDialog
-        open={silenceOpen}
-        onClose={() => setSilenceOpen(false)}
-        monitor={{ id: monitor.id, name: monitor.name }}
-      />
-    </section>
+        <SilenceDialog
+          open={silenceOpen}
+          onClose={() => setSilenceOpen(false)}
+          monitor={{ id: monitor.id, name: monitor.name }}
+        />
+      </section>
+    </ViewTransition>
   );
 }
 
@@ -386,7 +412,7 @@ function StatTile({
         fill ? `${fill} text-on-color` : 'bg-surface shadow-card',
       )}
     >
-      <p className={cn('text-sm font-medium', fill ? 'opacity-70' : 'text-fg-muted')}>{label}</p>
+      <p className={cn('text-sm font-medium', fill ? 'opacity-80' : 'text-fg-muted')}>{label}</p>
       <div className="mt-auto pt-4">
         {loading ? (
           <Skeleton className="h-9 w-24" />
@@ -397,7 +423,7 @@ function StatTile({
           </p>
         )}
         {hint && (
-          <p className={cn('mt-1 text-xs tabular', fill ? 'opacity-70' : 'text-fg-subtle')}>
+          <p className={cn('mt-1 text-xs tabular', fill ? 'opacity-80' : 'text-fg-subtle')}>
             {hint}
           </p>
         )}
@@ -566,7 +592,7 @@ function MonitorIncidents({ monitorId }: { monitorId: string }) {
                 <p
                   className={cn(
                     'mt-0.5 text-xs tabular',
-                    ongoing ? 'opacity-70' : 'text-fg-subtle',
+                    ongoing ? 'opacity-80' : 'text-fg-subtle',
                   )}
                 >
                   {formatDateTime(incident.startedAt)}
@@ -707,7 +733,7 @@ function RegionsCard({ monitorId }: { monitorId: string }) {
               <p
                 className={cn(
                   'truncate text-xs',
-                  region.confirmedDown ? 'opacity-75' : 'text-fg-muted',
+                  region.confirmedDown ? 'opacity-80' : 'text-fg-muted',
                 )}
               >
                 {region.message ?? formatMs(region.responseMs)} · {timeAgo(region.checkedAt, now)}
